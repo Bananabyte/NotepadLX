@@ -1,4 +1,5 @@
 import React, { useMemo, useRef } from 'react';
+import { useI18n } from '../i18n/I18nContext';
 
 interface DocumentMapProps {
   content: string;
@@ -15,6 +16,7 @@ export const DocumentMap: React.FC<DocumentMapProps> = ({
   viewportFraction,
   onJump,
 }) => {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
 
   const previewLines = useMemo(() => {
@@ -42,7 +44,7 @@ export const DocumentMap: React.FC<DocumentMapProps> = ({
       onMouseMove={(e) => {
         if (e.buttons === 1) handlePointer(e);
       }}
-      title="Mapa do documento — clique para navegar"
+      title={t.documentMap.title}
       className="relative hidden w-24 shrink-0 cursor-pointer overflow-hidden border-l select-none xl:block"
       style={{
         backgroundColor: 'var(--npp-surface)',

@@ -6,6 +6,7 @@ import {
   LanguageId,
 } from '../types/editor';
 import { LANGUAGES, getLanguageMeta } from '../utils/languages';
+import { useI18n } from '../i18n/I18nContext';
 
 interface StatusBarProps {
   language: LanguageId;
@@ -40,6 +41,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   onZoomReset,
   onOpenGotoLine,
 }) => {
+  const { t, numberLocale } = useI18n();
   const [openPop, setOpenPop] = useState<PopoverId>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -54,8 +56,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   }, []);
 
   const langMeta = getLanguageMeta(language);
+  const langLabel = langMeta.id === 'plaintext' ? t.languages.plaintext : langMeta.label;
   const zoomPercent = Math.round((fontSize / 13.5) * 100);
-  const eolLabel = eol === 'LF' ? 'Unix (LF)' : eol === 'CRLF' ? 'Windows (CRLF)' : 'Mac (CR)';
+  const eolLabel = eol === 'LF' ? t.status.eolUnix : eol === 'CRLF' ? t.status.eolWindows : t.status.eolMac;
 
   return (
     <div
@@ -75,9 +78,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             onClick={() => setOpenPop(openPop === 'lang' ? null : 'lang')}
             className="rounded px-1.5 py-0.5 font-sans font-medium whitespace-nowrap transition-colors hover:opacity-100"
             style={{ color: 'var(--npp-text)' }}
-            title="Alterar linguagem de sintaxe"
+            title={t.status.changeLang}
           >
-            {langMeta.label}
+            {langLabel}
           </button>
           {openPop === 'lang' && (
             <div
@@ -102,7 +105,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
                     color: l.id === language ? 'var(--npp-accent)' : 'var(--npp-text)',
                   }}
                 >
-                  <span>{l.label}</span>
+                  <span>{l.id === 'plaintext' ? t.languages.plaintext : l.label}</span>
                   <span className="font-mono text-[10px] opacity-65">{l.shortLabel}</span>
                 </button>
               ))}
@@ -111,7 +114,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         </div>
 
         <span className="hidden whitespace-nowrap sm:inline" style={{ color: 'var(--npp-text-subtle)' }}>
-          {stats.totalChars.toLocaleString('pt-BR')} chars · {stats.totalLines.toLocaleString('pt-BR')} linhas · {stats.totalWords.toLocaleString('pt-BR')} palavras
+          {stats.totalChars.toLocaleString(numberLocale)} {t.status.chars} · {stats.totalLines.toLocaleString(numberLocale)} {t.status.lines} · {stats.totalWords.toLocaleString(numberLocale)} {t.status.words}
         </span>
       </div>
 
@@ -122,10 +125,10 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           onClick={onOpenGotoLine}
           className="rounded px-1.5 py-0.5 whitespace-nowrap hover:underline"
           style={{ color: 'var(--npp-text)' }}
-          title="Ir para linha (Ctrl+G)"
+          title={t.status.gotoLine}
         >
-          Ln {stats.line}, Col {stats.column}
-          {stats.selectionLength > 0 && ` · Sel ${stats.selectionLength} (${stats.selectedLines}L)`}
+          {t.status.lineShort} {stats.line}, {t.status.colShort} {stats.column}
+          {stats.selectionLength > 0 && ` · ${t.status.selShort} ${stats.selectionLength} (${stats.selectedLines}L)`}
         </button>
 
         <div className="relative hidden md:block">
@@ -133,9 +136,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             type="button"
             onClick={() => setOpenPop(openPop === 'indent' ? null : 'indent')}
             className="rounded px-1.5 py-0.5 whitespace-nowrap hover:underline"
-            title="Configurar indentação"
+            title={t.status.configureIndent}
           >
-            {useTabs ? `Tabs: ${tabSize}` : `Espaços: ${tabSize}`}
+            {useTabs ? `${t.status.tabs}: ${tabSize}` : `${t.status.spaces}: ${tabSize}`}
           </button>
           {openPop === 'indent' && (
             <div
@@ -147,11 +150,11 @@ export const StatusBar: React.FC<StatusBarProps> = ({
               }}
             >
               {[
-                { label: 'Espaços: 2', tabs: false, size: 2 },
-                { label: 'Espaços: 4', tabs: false, size: 4 },
-                { label: 'Espaços: 8', tabs: false, size: 8 },
-                { label: 'Tabulação: 2', tabs: true, size: 2 },
-                { label: 'Tabulação: 4', tabs: true, size: 4 },
+                { label: `${t.status.spaces}: 2`, tabs: false, size: 2 },
+                { label: `${t.status.spaces}: 4`, tabs: false, size: 4 },
+                { label: `${t.status.spaces}: 8`, tabs: false, size: 8 },
+                { label: `${t.status.tabulation}: 2`, tabs: true, size: 2 },
+                { label: `${t.status.tabulation}: 4`, tabs: true, size: 4 },
               ].map((opt) => {
                 const active = useTabs === opt.tabs && tabSize === opt.size;
                 return (
@@ -181,7 +184,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             type="button"
             onClick={() => setOpenPop(openPop === 'eol' ? null : 'eol')}
             className="rounded px-1.5 py-0.5 whitespace-nowrap hover:underline"
-            title="Converter formato de quebra de linha"
+            title={t.status.convertEol}
           >
             {eolLabel}
           </button>
@@ -196,9 +199,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             >
               {(
                 [
-                  { id: 'LF', label: 'Unix / Linux (LF)' },
-                  { id: 'CRLF', label: 'Windows (CRLF)' },
-                  { id: 'CR', label: 'Mac clássico (CR)' },
+                  { id: 'LF', label: t.status.eolUnixLong },
+                  { id: 'CRLF', label: t.status.eolWindows },
+                  { id: 'CR', label: t.status.eolMacLong },
                 ] as Array<{ id: EolType; label: string }>
               ).map((opt) => (
                 <button
@@ -226,7 +229,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             type="button"
             onClick={() => setOpenPop(openPop === 'enc' ? null : 'enc')}
             className="rounded px-1.5 py-0.5 whitespace-nowrap hover:underline"
-            title="Alterar codificação de caracteres"
+            title={t.status.changeEncoding}
           >
             {encoding}
           </button>
@@ -268,7 +271,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           type="button"
           onClick={onZoomReset}
           className="hidden rounded px-1 py-0.5 whitespace-nowrap hover:underline sm:inline"
-          title="Restaurar zoom (Ctrl+0)"
+          title={t.status.resetZoom}
         >
           {zoomPercent}%
         </button>

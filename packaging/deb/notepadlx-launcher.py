@@ -24,7 +24,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.3.0"
 APP_ROOT = Path("/opt/notepadlx")
 WEB_ROOT = APP_ROOT / "web"
 NODE_SERVER = APP_ROOT / "server" / "server.cjs"

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Nome da tag da release (ex.: v1.2.1)'
+        description: 'Nome da tag da release (ex.: v1.3.0)'
         required: true
-        default: 'v1.2.1'
+        default: 'v1.3.0'
 
 permissions:
   contents: write
@@ -47,11 +47,11 @@ jobs:
           name: NotepadLX ${{ github.event.inputs.tag_name || github.ref_name }}
           generate_release_notes: true
           body: |
-            Pacote `.deb` do **NotepadLX** (com **Autocompletar** completo CSS/HTML/JS/SQL e suporte integrado a **FTP / FTPS / SFTP**) para Debian, Ubuntu, Linux Mint, Pop!_OS e derivadas.
+            Pacote `.deb` do **NotepadLX** (com **interface multilíngue i18n** — Português, English, Español, Italiano, Deutsch, Français e Русский — **Autocompletar** CSS/HTML/JS/SQL e suporte integrado a **FTP / FTPS / SFTP**) para Debian, Ubuntu, Linux Mint, Pop!_OS e derivadas.
 
             ### Instalação
             ```bash
-            sudo apt install ./notepadlx_1.2.1_all.deb
+            sudo apt install ./notepadlx_1.3.0_all.deb
             ```
           files: |
-            public/downloads/notepadlx_1.2.1_all.deb
+            public/downloads/notepadlx_1.3.0_all.deb

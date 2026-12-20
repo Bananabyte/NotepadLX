@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PKG_NAME="notepadlx"
-PKG_VERSION="1.2.1"
+PKG_VERSION="1.3.0"
 ARCH="all"
 DEB_FILE="${PKG_NAME}_${PKG_VERSION}_${ARCH}.deb"
 
@@ -125,7 +125,7 @@ find "${STAGE_DIR}/opt/${PKG_NAME}" -type f -exec chmod 0644 {} +
 
 echo "[4/6] Gerando ${DEB_FILE}..."
 mkdir -p "$OUT_DIR"
-rm -f "${OUT_DIR}/${PKG_NAME}_1.0.0_${ARCH}.deb" "${OUT_DIR}/${PKG_NAME}_1.1.0_${ARCH}.deb" "${OUT_DIR}/${PKG_NAME}_1.2.0_${ARCH}.deb"
+rm -f "${OUT_DIR}/${PKG_NAME}_1.0.0_${ARCH}.deb" "${OUT_DIR}/${PKG_NAME}_1.1.0_${ARCH}.deb" "${OUT_DIR}/${PKG_NAME}_1.2.0_${ARCH}.deb" "${OUT_DIR}/${PKG_NAME}_1.2.1_${ARCH}.deb"
 dpkg-deb --build --root-owner-group -Zgzip "$STAGE_DIR" "${OUT_DIR}/${DEB_FILE}"
 
 echo "[5/6] Validando pacote..."

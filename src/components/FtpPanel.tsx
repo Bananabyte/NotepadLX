@@ -31,6 +31,7 @@ import {
   joinPosixPath,
   parentPosixPath,
 } from '../utils/ftpClient';
+import { useI18n } from '../i18n/I18nContext';
 
 interface FtpPanelProps {
   profiles: FtpProfile[];
@@ -53,6 +54,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
   onOpenRemoteFile,
   onNotify,
 }) => {
+  const { t, fmt } = useI18n();
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
   const [view, setView] = useState<'list' | 'form' | 'browser'>(
     connectedProfile ? 'browser' : 'list'
@@ -116,7 +118,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
       setEntries(res.entries);
       return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro ao listar diretório.';
+      const msg = err instanceof Error ? err.message : t.ftp.listError;
       setErrorMsg(msg);
       return false;
     } finally {
@@ -159,7 +161,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
     const trimmedUser = username.trim();
     const parsedPort = Number(port) || (protocol === 'sftp' ? 22 : 21);
     if (!trimmedHost || !trimmedUser) {
-      setErrorMsg('Preencha host e usuário.');
+      setErrorMsg(t.ftp.missingHostUser);
       return;
     }
 
@@ -189,11 +191,14 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
       if (ok) {
         onConnect(profile, creds);
         setView('browser');
-        onNotify(`Conectado a ${profile.name} (${profile.protocol.toUpperCase()}).`, 'success');
+        onNotify(
+          fmt(t.ftp.connectedToast, { name: profile.name, protocol: profile.protocol.toUpperCase() }),
+          'success'
+        );
       }
     } else {
       setView('list');
-      onNotify(`Perfil "${profile.name}" salvo (sem armazenar senha).`, 'info');
+      onNotify(fmt(t.ftp.profileSaved, { name: profile.name }), 'info');
     }
   };
 
@@ -204,7 +209,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
       if (ok) {
         onConnect(profile, cached);
         setView('browser');
-        onNotify(`Conectado a ${profile.name}.`, 'success');
+        onNotify(fmt(t.ftp.connectedShort, { name: profile.name }), 'success');
       }
       return;
     }
@@ -227,7 +232,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
       onConnect(promptProfile, creds);
       setPromptProfile(null);
       setView('browser');
-      onNotify(`Conectado a ${promptProfile.name}.`, 'success');
+      onNotify(fmt(t.ftp.connectedShort, { name: promptProfile.name }), 'success');
     }
   };
 
@@ -255,7 +260,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
       const res = await ftpRead(connectedProfile, activeCreds, entry.path);
       onOpenRemoteFile(connectedProfile, res.path, res.content);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro ao abrir arquivo remoto.';
+      const msg = err instanceof Error ? err.message : t.ftp.readError;
       setErrorMsg(msg);
       onNotify(msg, 'error');
     } finally {
@@ -276,21 +281,21 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
         await ftpWrite(connectedProfile, activeCreds, full, '');
         await loadDirectory(connectedProfile, activeCreds, currentPath);
         onOpenRemoteFile(connectedProfile, full, '');
-        onNotify(`Arquivo remoto criado: ${nameTrim}`, 'success');
+        onNotify(fmt(t.ftp.createdFile, { name: nameTrim }), 'success');
       } else if (inlineAction.kind === 'newDir') {
         const nameTrim = inlineInput.trim();
         if (!nameTrim) return;
         const full = joinPosixPath(currentPath, nameTrim);
         await ftpMkdir(connectedProfile, activeCreds, full);
         await loadDirectory(connectedProfile, activeCreds, currentPath);
-        onNotify(`Pasta remota criada: ${nameTrim}`, 'success');
+        onNotify(fmt(t.ftp.createdDir, { name: nameTrim }), 'success');
       } else if (inlineAction.kind === 'rename') {
         const nameTrim = inlineInput.trim();
         if (!nameTrim) return;
         const target = joinPosixPath(parentPosixPath(inlineAction.entry.path), nameTrim);
         await ftpRename(connectedProfile, activeCreds, inlineAction.entry.path, target);
         await loadDirectory(connectedProfile, activeCreds, currentPath);
-        onNotify(`Renomeado para ${nameTrim}.`, 'success');
+        onNotify(fmt(t.ftp.renamedTo, { name: nameTrim }), 'success');
       } else if (inlineAction.kind === 'delete') {
         await ftpDelete(
           connectedProfile,
@@ -299,12 +304,12 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
           inlineAction.entry.type === 'dir'
         );
         await loadDirectory(connectedProfile, activeCreds, currentPath);
-        onNotify(`Excluído: ${inlineAction.entry.name}`, 'info');
+        onNotify(fmt(t.ftp.deletedItem, { name: inlineAction.entry.name }), 'info');
       }
       setInlineAction(null);
       setInlineInput('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Operação falhou.');
+      setErrorMsg(err instanceof Error ? err.message : t.ftp.operationFailed);
     } finally {
       setBusy(false);
     }
@@ -314,11 +319,9 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
     return (
       <div className="space-y-2 p-1 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-muted)' }}>
         <p className="font-semibold" style={{ color: 'var(--npp-text)' }}>
-          Backend FTP/SFTP não detectado
+          {t.ftp.backendMissingTitle}
         </p>
-        <p>
-          Navegadores não abrem conexões TCP (porta 21/22) diretamente. Para usar FTP/FTPS/SFTP em tempo real, execute o NotepadLX com o servidor Node.js (<span className="font-mono">npm run dev</span> ou <span className="font-mono">npm start</span>).
-        </p>
+        <p>{t.ftp.backendMissingDesc}</p>
       </div>
     );
   }
@@ -337,7 +340,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
           }}
         >
           <Plus className="h-3 w-3" />
-          Novo perfil
+          {t.ftp.newProfile}
         </button>
         {connectedProfile && view !== 'browser' && (
           <button
@@ -346,18 +349,18 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
             className="rounded border px-2 py-1 text-[11px] font-medium"
             style={{ borderColor: 'var(--npp-accent)', color: 'var(--npp-accent)' }}
           >
-            Remoto
+            {t.ftp.remoteBtn}
           </button>
         )}
         {connectedProfile && (
           <button
             type="button"
-            title={`Desconectar de ${connectedProfile.name}`}
+            title={fmt(t.ftp.disconnectTitle, { name: connectedProfile.name })}
             onClick={() => {
               onDisconnect();
               setEntries([]);
               setView('list');
-              onNotify('Desconectado do servidor remoto.', 'info');
+              onNotify(t.ftp.disconnectedToast, 'info');
             }}
             className="flex h-[26px] w-7 items-center justify-center rounded border"
             style={{ borderColor: 'var(--npp-dirty)', color: 'var(--npp-dirty)' }}
@@ -385,7 +388,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
         <form onSubmit={(e) => handleSaveProfile(e, true)} className="space-y-2 text-[11px]">
           <input
             type="text"
-            placeholder="Nome do perfil (ex.: VPS Produção)"
+            placeholder={t.ftp.profileNamePlaceholder}
             value={name}
             onChange={(e) => setName(e.target.value)}
             className="w-full rounded border px-2 py-1 outline-none"
@@ -419,7 +422,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               type="number"
               min={1}
               max={65535}
-              placeholder="Porta"
+              placeholder={t.ftp.portPlaceholder}
               value={port}
               onChange={(e) => setPort(e.target.value)}
               className="w-16 rounded border px-2 py-1 font-mono outline-none tabular-nums"
@@ -434,7 +437,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
           <input
             type="text"
             required
-            placeholder="Host (ex.: servidor.exemplo.com)"
+            placeholder={t.ftp.hostPlaceholder}
             value={host}
             onChange={(e) => setHost(e.target.value)}
             className="w-full rounded border px-2 py-1 font-mono outline-none"
@@ -448,7 +451,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
           <input
             type="text"
             required
-            placeholder="Usuário"
+            placeholder={t.ftp.usernamePlaceholder}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             className="w-full rounded border px-2 py-1 font-mono outline-none"
@@ -467,14 +470,14 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
                 onChange={(e) => setUseKey(e.target.checked)}
                 className="accent-[#2ec27e]"
               />
-              <span style={{ color: 'var(--npp-text-muted)' }}>Usar chave privada SSH</span>
+              <span style={{ color: 'var(--npp-text-muted)' }}>{t.ftp.useSshKey}</span>
             </label>
           )}
 
           {useKey && protocol === 'sftp' ? (
             <textarea
               rows={3}
-              placeholder="Cole a chave privada PEM/OpenSSH (apenas em memória)"
+              placeholder={t.ftp.sshKeyPlaceholder}
               value={privateKey}
               onChange={(e) => setPrivateKey(e.target.value)}
               className="w-full rounded border px-2 py-1 font-mono text-[10px] outline-none"
@@ -487,7 +490,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
           ) : (
             <input
               type="password"
-              placeholder="Senha (mantida apenas na sessão)"
+              placeholder={t.ftp.passwordPlaceholder}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded border px-2 py-1 outline-none"
@@ -501,7 +504,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
 
           <input
             type="text"
-            placeholder="Pasta inicial (/)"
+            placeholder={t.ftp.initialPathPlaceholder}
             value={initialPath}
             onChange={(e) => setInitialPath(e.target.value)}
             className="w-full rounded border px-2 py-1 font-mono outline-none"
@@ -513,7 +516,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
           />
 
           <p className="text-[10px]" style={{ color: 'var(--npp-text-subtle)' }}>
-            Senhas e chaves SSH nunca são salvas no navegador ou em disco.
+            {t.ftp.securityHint}
           </p>
 
           <div className="flex gap-1.5 pt-1">
@@ -524,7 +527,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               style={{ backgroundColor: 'var(--npp-accent)' }}
             >
               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plug className="h-3 w-3" />}
-              Conectar
+              {t.ftp.connect}
             </button>
             <button
               type="button"
@@ -532,7 +535,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               className="rounded border px-2 py-1.5 font-medium"
               style={{ borderColor: 'var(--npp-border)' }}
             >
-              Salvar
+              {t.common.save}
             </button>
             <button
               type="button"
@@ -540,7 +543,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               className="rounded border px-2 py-1.5"
               style={{ borderColor: 'var(--npp-border)' }}
             >
-              Voltar
+              {t.common.back}
             </button>
           </div>
         </form>
@@ -557,7 +560,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
           }}
         >
           <div className="font-semibold">
-            Conectar em {promptProfile.name}
+            {fmt(t.ftp.connectTo, { name: promptProfile.name })}
           </div>
           <div className="truncate font-mono text-[10px]" style={{ color: 'var(--npp-text-subtle)' }}>
             {promptProfile.protocol.toUpperCase()} · {promptProfile.username}@{promptProfile.host}:{promptProfile.port}
@@ -570,14 +573,14 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
                 onChange={(e) => setPromptUseKey(e.target.checked)}
                 className="accent-[#2ec27e]"
               />
-              <span style={{ color: 'var(--npp-text-muted)' }}>Chave privada SSH</span>
+              <span style={{ color: 'var(--npp-text-muted)' }}>{t.ftp.sshKeyShort}</span>
             </label>
           )}
           {promptUseKey && promptProfile.protocol === 'sftp' ? (
             <textarea
               autoFocus
               rows={3}
-              placeholder="Cole sua chave privada..."
+              placeholder={t.ftp.sshKeyPromptPlaceholder}
               value={promptKey}
               onChange={(e) => setPromptKey(e.target.value)}
               className="w-full rounded border px-2 py-1 font-mono text-[10px] outline-none"
@@ -591,7 +594,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
             <input
               autoFocus
               type="password"
-              placeholder="Senha da sessão"
+              placeholder={t.ftp.sessionPasswordPlaceholder}
               value={promptPass}
               onChange={(e) => setPromptPass(e.target.value)}
               className="w-full rounded border px-2 py-1 outline-none"
@@ -610,7 +613,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               style={{ backgroundColor: 'var(--npp-accent)' }}
             >
               {busy && <Loader2 className="h-3 w-3 animate-spin" />}
-              Entrar
+              {t.ftp.enter}
             </button>
             <button
               type="button"
@@ -618,7 +621,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               className="rounded border px-2 py-1"
               style={{ borderColor: 'var(--npp-border)' }}
             >
-              Cancelar
+              {t.common.cancel}
             </button>
           </div>
         </form>
@@ -665,11 +668,11 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
                   style={{ backgroundColor: 'var(--npp-accent)' }}
                 >
                   <Plug className="h-3 w-3" />
-                  Conectar
+                  {t.ftp.connect}
                 </button>
                 <button
                   type="button"
-                  title="Editar perfil"
+                  title={t.ftp.editProfile}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleOpenForm(p);
@@ -681,7 +684,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
                 </button>
                 <button
                   type="button"
-                  title="Remover perfil"
+                  title={t.ftp.deleteProfile}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleDeleteProfile(p.id);
@@ -697,7 +700,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
 
           {profiles.length === 0 && (
             <p className="px-1 py-4 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
-              Adicione um perfil SFTP, FTPS ou FTP para navegar, abrir e salvar arquivos diretamente em servidores remotos (como no plugin NppFTP).
+              {t.ftp.emptyProfiles}
             </p>
           )}
         </div>
@@ -712,14 +715,14 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               onClick={() => setView('list')}
               className="truncate font-semibold hover:underline"
               style={{ color: 'var(--npp-accent)' }}
-              title="Trocar de perfil"
+              title={t.ftp.switchProfile}
             >
               {connectedProfile.protocol.toUpperCase()} · {connectedProfile.name}
             </button>
             <div className="flex shrink-0 items-center gap-0.5">
               <button
                 type="button"
-                title="Pasta acima"
+                title={t.ftp.parentDir}
                 onClick={() =>
                   loadDirectory(connectedProfile, activeCreds, parentPosixPath(currentPath))
                 }
@@ -730,7 +733,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               </button>
               <button
                 type="button"
-                title="Novo arquivo remoto"
+                title={t.ftp.newRemoteFile}
                 onClick={() => {
                   setInlineAction({ kind: 'newFile' });
                   setInlineInput('');
@@ -742,7 +745,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               </button>
               <button
                 type="button"
-                title="Nova pasta remota"
+                title={t.ftp.newRemoteDir}
                 onClick={() => {
                   setInlineAction({ kind: 'newDir' });
                   setInlineInput('');
@@ -754,7 +757,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
               </button>
               <button
                 type="button"
-                title="Atualizar diretório"
+                title={t.ftp.refreshDir}
                 onClick={() => loadDirectory(connectedProfile, activeCreds, currentPath)}
                 className="rounded p-1"
                 style={{ color: 'var(--npp-text-muted)' }}
@@ -787,12 +790,12 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
             >
               <div className="font-medium">
                 {inlineAction.kind === 'newFile'
-                  ? 'Novo arquivo remoto'
+                  ? t.ftp.newRemoteFile
                   : inlineAction.kind === 'newDir'
-                    ? 'Nova pasta remota'
+                    ? t.ftp.newRemoteDir
                     : inlineAction.kind === 'rename'
-                      ? `Renomear ${inlineAction.entry.name}`
-                      : `Excluir ${inlineAction.entry.name}?`}
+                      ? fmt(t.ftp.renameEntry, { name: inlineAction.entry.name })
+                      : fmt(t.ftp.deleteEntry, { name: inlineAction.entry.name })}
               </div>
               {inlineAction.kind !== 'delete' && (
                 <input
@@ -817,7 +820,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
                       inlineAction.kind === 'delete' ? 'var(--npp-dirty)' : 'var(--npp-accent)',
                   }}
                 >
-                  {inlineAction.kind === 'delete' ? 'Excluir' : 'Confirmar'}
+                  {inlineAction.kind === 'delete' ? t.common.delete : t.common.confirm}
                 </button>
                 <button
                   type="button"
@@ -825,7 +828,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
                   className="rounded border px-2 py-1 text-[10px]"
                   style={{ borderColor: 'var(--npp-border)' }}
                 >
-                  Cancelar
+                  {t.common.cancel}
                 </button>
               </div>
             </form>
@@ -861,7 +864,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
                   )}
                   <button
                     type="button"
-                    title="Renomear"
+                    title={t.common.rename}
                     onClick={(e) => {
                       e.stopPropagation();
                       setInlineAction({ kind: 'rename', entry });
@@ -874,7 +877,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
                   </button>
                   <button
                     type="button"
-                    title="Excluir"
+                    title={t.common.delete}
                     onClick={(e) => {
                       e.stopPropagation();
                       setInlineAction({ kind: 'delete', entry });
@@ -889,7 +892,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
             ))}
             {!busy && entries.length === 0 && (
               <p className="px-2 py-3 text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
-                Pasta vazia.
+                {t.ftp.emptyDir}
               </p>
             )}
           </div>

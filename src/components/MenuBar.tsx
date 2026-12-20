@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Circle } from 'lucide-react';
+import { Check, Circle, Globe } from 'lucide-react';
 import {
   ColorSchemeId,
   EditorSettings,
@@ -9,6 +9,8 @@ import {
 } from '../types/editor';
 import { LANGUAGES } from '../utils/languages';
 import { THEME_OPTIONS } from '../utils/themes';
+import { useI18n } from '../i18n/I18nContext';
+import { LOCALE_OPTIONS, LocaleId } from '../i18n/types';
 
 export interface MenuBarActions {
   onNewTab: () => void;
@@ -48,6 +50,7 @@ export interface MenuBarActions {
   onClearBookmarks: () => void;
   onToggleSetting: (key: keyof EditorSettings) => void;
   onSetTheme: (scheme: ColorSchemeId) => void;
+  onSetLocale: (next: LocaleId) => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
@@ -111,19 +114,28 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   hasRecent,
   actions,
 }) => {
+  const { locale, t } = useI18n();
   const [openMenu, setOpenMenu] = useState<{ id: string; left: number; top: number } | null>(null);
+  const [langMenuOpen, setLangMenuOpen] = useState<{ right: number; top: number } | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
       if (barRef.current && !barRef.current.contains(e.target as Node)) {
         setOpenMenu(null);
+        setLangMenuOpen(null);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setLangMenuOpen(null);
+      }
     };
-    const handleResize = () => setOpenMenu(null);
+    const handleResize = () => {
+      setOpenMenu(null);
+      setLangMenuOpen(null);
+    };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleKey);
     window.addEventListener('resize', handleResize);
@@ -134,108 +146,117 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     };
   }, []);
 
+  const currentLocaleMeta = LOCALE_OPTIONS.find((l) => l.id === locale) ?? LOCALE_OPTIONS[0];
+  const spaceKey = t.common.space;
+
   const menus: Array<{ id: string; label: string; items: MenuItem[]; wide?: boolean }> = [
     {
       id: 'arquivo',
-      label: 'Arquivo',
+      label: t.menu.file,
       items: [
-        { label: 'Novo', shortcut: 'Ctrl+N', onClick: actions.onNewTab },
-        { label: 'Abrir arquivo...', shortcut: 'Ctrl+O', onClick: actions.onOpenFiles },
+        { label: t.menu.newTab, shortcut: 'Ctrl+N', onClick: actions.onNewTab },
+        { label: t.menu.openFile, shortcut: 'Ctrl+O', onClick: actions.onOpenFiles },
         { separator: true },
-        { label: 'Salvar / Baixar', shortcut: 'Ctrl+S', onClick: actions.onSave },
-        { label: 'Salvar como...', onClick: actions.onSaveAs },
-        { label: 'Salvar tudo', shortcut: 'Ctrl+Shift+S', onClick: actions.onSaveAll },
-        { label: 'Recarregar original', onClick: actions.onReloadTab },
+        { label: t.menu.saveDownload, shortcut: 'Ctrl+S', onClick: actions.onSave },
+        { label: t.menu.saveAs, onClick: actions.onSaveAs },
+        { label: t.menu.saveAll, shortcut: 'Ctrl+Shift+S', onClick: actions.onSaveAll },
+        { label: t.menu.reloadOriginal, onClick: actions.onReloadTab },
         { separator: true },
-        { label: 'Fechar aba', shortcut: 'Ctrl+W', onClick: actions.onCloseTab },
-        { label: 'Fechar todas as abas', danger: true, onClick: actions.onCloseAllTabs },
+        { label: t.menu.closeTab, shortcut: 'Ctrl+W', onClick: actions.onCloseTab },
+        { label: t.menu.closeAllTabs, danger: true, onClick: actions.onCloseAllTabs },
         { separator: true },
-        { label: 'Limpar lista de recentes', disabled: !hasRecent, onClick: actions.onClearRecent },
+        { label: t.menu.clearRecent, disabled: !hasRecent, onClick: actions.onClearRecent },
       ],
     },
     {
       id: 'editar',
-      label: 'Editar',
+      label: t.menu.edit,
       items: [
-        { label: 'Desfazer', shortcut: 'Ctrl+Z', onClick: actions.onUndo },
-        { label: 'Refazer', shortcut: 'Ctrl+Y', onClick: actions.onRedo },
-        { label: 'Selecionar tudo', shortcut: 'Ctrl+A', onClick: actions.onSelectAll },
+        { label: t.menu.undo, shortcut: 'Ctrl+Z', onClick: actions.onUndo },
+        { label: t.menu.redo, shortcut: 'Ctrl+Y', onClick: actions.onRedo },
+        { label: t.menu.selectAll, shortcut: 'Ctrl+A', onClick: actions.onSelectAll },
         { separator: true },
-        { label: 'Duplicar linha', shortcut: 'Ctrl+Shift+D', onClick: actions.onDuplicateLine },
-        { label: 'Remover linha', onClick: actions.onDeleteLine },
-        { label: 'Mover linha acima', shortcut: 'Alt+↑', onClick: actions.onMoveLineUp },
-        { label: 'Mover linha abaixo', shortcut: 'Alt+↓', onClick: actions.onMoveLineDown },
-        { label: 'Comentar / descomentar', shortcut: 'Ctrl+/', onClick: actions.onToggleComment },
+        { label: t.menu.duplicateLine, shortcut: 'Ctrl+Shift+D', onClick: actions.onDuplicateLine },
+        { label: t.menu.deleteLine, onClick: actions.onDeleteLine },
+        { label: t.menu.moveLineUp, shortcut: 'Alt+↑', onClick: actions.onMoveLineUp },
+        { label: t.menu.moveLineDown, shortcut: 'Alt+↓', onClick: actions.onMoveLineDown },
+        { label: t.menu.toggleComment, shortcut: 'Ctrl+/', onClick: actions.onToggleComment },
         { separator: true },
-        { label: 'Juntar linhas', onClick: actions.onJoinLines },
-        { label: 'Ordenar linhas (A → Z)', onClick: actions.onSortAsc },
-        { label: 'Ordenar linhas (Z → A)', onClick: actions.onSortDesc },
-        { label: 'Remover linhas duplicadas', onClick: actions.onRemoveDuplicates },
-        { label: 'Remover linhas vazias', onClick: actions.onRemoveEmpty },
-        { label: 'Aparar espaços à direita', onClick: actions.onTrimTrailing },
+        { label: t.menu.joinLines, onClick: actions.onJoinLines },
+        { label: t.menu.sortAsc, onClick: actions.onSortAsc },
+        { label: t.menu.sortDesc, onClick: actions.onSortDesc },
+        { label: t.menu.removeDuplicates, onClick: actions.onRemoveDuplicates },
+        { label: t.menu.removeEmpty, onClick: actions.onRemoveEmpty },
+        { label: t.menu.trimTrailing, onClick: actions.onTrimTrailing },
         { separator: true },
-        { label: 'MAIÚSCULAS', onClick: actions.onToUpper },
-        { label: 'minúsculas', onClick: actions.onToLower },
-        { label: 'Primeira Letra Maiúscula', onClick: actions.onToTitle },
+        { label: t.menu.toUpper, onClick: actions.onToUpper },
+        { label: t.menu.toLower, onClick: actions.onToLower },
+        { label: t.menu.toTitle, onClick: actions.onToTitle },
         { separator: true },
-        { label: 'Converter TABs em espaços', onClick: actions.onTabsToSpaces },
-        { label: 'Converter espaços em TABs', onClick: actions.onSpacesToTabs },
+        { label: t.menu.tabsToSpaces, onClick: actions.onTabsToSpaces },
+        { label: t.menu.spacesToTabs, onClick: actions.onSpacesToTabs },
       ],
     },
     {
       id: 'localizar',
-      label: 'Localizar',
+      label: t.menu.search,
       items: [
-        { label: 'Localizar...', shortcut: 'Ctrl+F', onClick: actions.onOpenFind },
-        { label: 'Substituir...', shortcut: 'Ctrl+H', onClick: actions.onOpenReplace },
-        { label: 'Localizar em todas as abas...', shortcut: 'Ctrl+Shift+F', onClick: actions.onOpenFindInFiles },
-        { label: 'Ir para linha...', shortcut: 'Ctrl+G', onClick: actions.onOpenGotoLine },
+        { label: t.menu.find, shortcut: 'Ctrl+F', onClick: actions.onOpenFind },
+        { label: t.menu.replace, shortcut: 'Ctrl+H', onClick: actions.onOpenReplace },
+        { label: t.menu.findInAllTabs, shortcut: 'Ctrl+Shift+F', onClick: actions.onOpenFindInFiles },
+        { label: t.menu.gotoLine, shortcut: 'Ctrl+G', onClick: actions.onOpenGotoLine },
         { separator: true },
-        { label: 'Alternar marcador na linha', shortcut: 'Ctrl+F2', onClick: actions.onToggleBookmark },
-        { label: 'Próximo marcador', shortcut: 'F2', onClick: actions.onNextBookmark },
-        { label: 'Limpar marcadores da aba', onClick: actions.onClearBookmarks },
+        { label: t.menu.toggleBookmark, shortcut: 'Ctrl+F2', onClick: actions.onToggleBookmark },
+        { label: t.menu.nextBookmark, shortcut: 'F2', onClick: actions.onNextBookmark },
+        { label: t.menu.clearBookmarks, onClick: actions.onClearBookmarks },
       ],
     },
     {
       id: 'visualizar',
-      label: 'Visualizar',
+      label: t.menu.view,
       wide: true,
       items: [
-        { label: 'Painel lateral', checked: settings.showSidebar, onClick: () => actions.onToggleSetting('showSidebar') },
-        { label: 'Barra de ferramentas', checked: settings.showToolbar, onClick: () => actions.onToggleSetting('showToolbar') },
-        { label: 'Mapa do documento', checked: settings.showMinimap, onClick: () => actions.onToggleSetting('showMinimap') },
-        { label: 'Barra de status', checked: settings.showStatusBar, onClick: () => actions.onToggleSetting('showStatusBar') },
+        { label: t.menu.sidebar, checked: settings.showSidebar, onClick: () => actions.onToggleSetting('showSidebar') },
+        { label: t.menu.toolbar, checked: settings.showToolbar, onClick: () => actions.onToggleSetting('showToolbar') },
+        { label: t.menu.minimap, checked: settings.showMinimap, onClick: () => actions.onToggleSetting('showMinimap') },
+        { label: t.menu.statusBar, checked: settings.showStatusBar, onClick: () => actions.onToggleSetting('showStatusBar') },
         { separator: true },
-        { label: 'Vista dividida', shortcut: 'Ctrl+\\', checked: splitView, onClick: actions.onToggleSplit },
-        { label: 'Modo foco (tela cheia)', shortcut: 'F11', checked: focusMode, onClick: actions.onToggleFocus },
+        { label: t.menu.splitView, shortcut: 'Ctrl+\\', checked: splitView, onClick: actions.onToggleSplit },
+        { label: t.menu.focusMode, shortcut: 'F11', checked: focusMode, onClick: actions.onToggleFocus },
         { separator: true },
-        { label: 'Quebra de linha automática', checked: settings.wordWrap, onClick: () => actions.onToggleSetting('wordWrap') },
-        { label: 'Mostrar espaços e EOL (¶)', checked: settings.showWhitespace, onClick: () => actions.onToggleSetting('showWhitespace') },
-        { label: 'Números de linha', checked: settings.showLineNumbers, onClick: () => actions.onToggleSetting('showLineNumbers') },
-        { label: 'Dobramento de código', checked: settings.codeFolding, onClick: () => actions.onToggleSetting('codeFolding') },
-        { label: 'Autocompletar', shortcut: 'Ctrl+Espaço', checked: settings.autocomplete, onClick: () => actions.onToggleSetting('autocomplete') },
-        { label: 'Destacar linha ativa', checked: settings.highlightActiveLine, onClick: () => actions.onToggleSetting('highlightActiveLine') },
+        { label: t.menu.wordWrap, checked: settings.wordWrap, onClick: () => actions.onToggleSetting('wordWrap') },
+        { label: t.menu.showWhitespace, checked: settings.showWhitespace, onClick: () => actions.onToggleSetting('showWhitespace') },
+        { label: t.menu.lineNumbers, checked: settings.showLineNumbers, onClick: () => actions.onToggleSetting('showLineNumbers') },
+        { label: t.menu.codeFolding, checked: settings.codeFolding, onClick: () => actions.onToggleSetting('codeFolding') },
+        { label: t.menu.autocomplete, shortcut: `Ctrl+${spaceKey}`, checked: settings.autocomplete, onClick: () => actions.onToggleSetting('autocomplete') },
+        { label: t.menu.highlightActiveLine, checked: settings.highlightActiveLine, onClick: () => actions.onToggleSetting('highlightActiveLine') },
         { separator: true },
-        { label: 'Aumentar zoom', shortcut: 'Ctrl++', onClick: actions.onZoomIn },
-        { label: 'Diminuir zoom', shortcut: 'Ctrl+-', onClick: actions.onZoomOut },
-        { label: 'Restaurar zoom (100%)', shortcut: 'Ctrl+0', onClick: actions.onZoomReset },
+        { label: t.menu.zoomIn, shortcut: 'Ctrl++', onClick: actions.onZoomIn },
+        { label: t.menu.zoomOut, shortcut: 'Ctrl+-', onClick: actions.onZoomOut },
+        { label: t.menu.zoomReset, shortcut: 'Ctrl+0', onClick: actions.onZoomReset },
         { separator: true },
-        ...THEME_OPTIONS.map((t) => ({
-          label: `Tema: ${t.label}`,
-          checked: settings.colorScheme === t.id,
-          swatch: t.accent,
-          onClick: () => actions.onSetTheme(t.id),
+        ...THEME_OPTIONS.map((th) => ({
+          label: `${t.menu.themePrefix}: ${t.themes[th.id]}`,
+          checked: settings.colorScheme === th.id,
+          swatch: th.accent,
+          onClick: () => actions.onSetTheme(th.id),
+        })),
+        { separator: true },
+        ...LOCALE_OPTIONS.map((loc) => ({
+          label: `${t.menu.uiLanguage}: ${loc.label}`,
+          checked: locale === loc.id,
+          onClick: () => actions.onSetLocale(loc.id),
         })),
       ],
     },
     {
       id: 'linguagem',
-      label: 'Linguagem',
+      label: t.menu.language,
       items: [
-        { label: 'Auto-detectar pela extensão', onClick: actions.onAutoDetectLanguage },
+        { label: t.menu.autoDetectLang, onClick: actions.onAutoDetectLanguage },
         { separator: true },
         ...LANGUAGES.map((lang) => ({
-          label: lang.label,
+          label: lang.id === 'plaintext' ? t.languages.plaintext : lang.label,
           checked: activeLanguage === lang.id,
           onClick: () => actions.onSetLanguage(lang.id),
         })),
@@ -243,7 +264,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     },
     {
       id: 'codificacao',
-      label: 'Codificação',
+      label: t.menu.encoding,
       items: [
         ...(['UTF-8', 'UTF-8-BOM', 'ISO-8859-1', 'ASCII'] as EncodingType[]).map((enc) => ({
           label: enc,
@@ -251,35 +272,35 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           onClick: () => actions.onSetEncoding(enc),
         })),
         { separator: true },
-        { label: 'Converter para Unix (LF)', checked: activeEol === 'LF', onClick: () => actions.onConvertEol('LF') },
-        { label: 'Converter para Windows (CRLF)', checked: activeEol === 'CRLF', onClick: () => actions.onConvertEol('CRLF') },
-        { label: 'Converter para Mac (CR)', checked: activeEol === 'CR', onClick: () => actions.onConvertEol('CR') },
+        { label: t.menu.convertLF, checked: activeEol === 'LF', onClick: () => actions.onConvertEol('LF') },
+        { label: t.menu.convertCRLF, checked: activeEol === 'CRLF', onClick: () => actions.onConvertEol('CRLF') },
+        { label: t.menu.convertCR, checked: activeEol === 'CR', onClick: () => actions.onConvertEol('CR') },
       ],
     },
     {
       id: 'ferramentas',
-      label: 'Ferramentas',
+      label: t.menu.tools,
       items: [
-        { label: 'Formatar JSON', onClick: actions.onFormatJson },
-        { label: 'Minificar JSON', onClick: actions.onMinifyJson },
+        { label: t.menu.formatJson, onClick: actions.onFormatJson },
+        { label: t.menu.minifyJson, onClick: actions.onMinifyJson },
         { separator: true },
-        { label: 'Codificar Base64', onClick: actions.onBase64Encode },
-        { label: 'Decodificar Base64', onClick: actions.onBase64Decode },
-        { label: 'Codificar URL', onClick: actions.onUrlEncode },
-        { label: 'Decodificar URL', onClick: actions.onUrlDecode },
+        { label: t.menu.base64Encode, onClick: actions.onBase64Encode },
+        { label: t.menu.base64Decode, onClick: actions.onBase64Decode },
+        { label: t.menu.urlEncode, onClick: actions.onUrlEncode },
+        { label: t.menu.urlDecode, onClick: actions.onUrlDecode },
         { separator: true },
-        { label: 'Comparar duas abas (Diff)...', onClick: actions.onOpenDiff },
-        { label: 'FTP / SFTP (NppFTP)...', onClick: actions.onOpenFtp },
-        { label: 'Estatísticas do documento...', onClick: actions.onOpenStats },
-        { label: 'Gerador SHA-256 / UUID...', onClick: actions.onOpenHashUuid },
-        { label: 'Exportar como HTML...', onClick: actions.onExportHtml },
+        { label: t.menu.diffTabs, onClick: actions.onOpenDiff },
+        { label: t.menu.ftpPanel, onClick: actions.onOpenFtp },
+        { label: t.menu.stats, onClick: actions.onOpenStats },
+        { label: t.menu.hashUuid, onClick: actions.onOpenHashUuid },
+        { label: t.menu.exportHtml, onClick: actions.onExportHtml },
         { separator: true },
         {
-          label: isRecordingMacro ? 'Parar gravação de macro' : 'Gravar macro',
+          label: isRecordingMacro ? t.menu.stopMacro : t.menu.recordMacro,
           onClick: actions.onToggleMacroRecord,
         },
         {
-          label: 'Reproduzir última macro',
+          label: t.menu.playMacro,
           disabled: !hasMacro || isRecordingMacro,
           onClick: actions.onPlayMacro,
         },
@@ -287,15 +308,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     },
     {
       id: 'ajuda',
-      label: 'Ajuda',
+      label: t.menu.help,
       items: [
-        { label: 'Atalhos de teclado...', onClick: actions.onOpenShortcuts },
-        {
-          label: 'Baixar pacote .deb (Linux)',
-          onClick: actions.onDownloadDeb,
-        },
+        { label: t.menu.shortcuts, onClick: actions.onOpenShortcuts },
+        { label: t.menu.downloadDeb, onClick: actions.onDownloadDeb },
         { separator: true },
-        { label: 'Sobre e instalação no Linux...', onClick: actions.onOpenAbout },
+        { label: t.menu.about, onClick: actions.onOpenAbout },
       ],
     },
   ];
@@ -337,12 +355,13 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 type="button"
                 onClick={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
+                  setLangMenuOpen(null);
                   setOpenMenu(
                     isOpen
                       ? null
                       : {
                           id: menu.id,
-                          left: Math.min(rect.left, window.innerWidth - 268),
+                          left: Math.min(rect.left, window.innerWidth - 280),
                           top: rect.bottom + 2,
                         }
                   );
@@ -352,7 +371,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     const rect = e.currentTarget.getBoundingClientRect();
                     setOpenMenu({
                       id: menu.id,
-                      left: Math.min(rect.left, window.innerWidth - 268),
+                      left: Math.min(rect.left, window.innerWidth - 280),
                       top: rect.bottom + 2,
                     });
                   }
@@ -369,7 +388,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               {isOpen && openMenu && (
                 <div
                   className={`animate-npp-pop fixed z-50 max-h-[75vh] overflow-y-auto rounded-md border py-1 shadow-xl ${
-                    menu.wide ? 'w-64' : 'w-60'
+                    menu.wide ? 'w-72' : 'w-64'
                   }`}
                   style={{
                     left: `${Math.max(8, openMenu.left)}px`,
@@ -440,20 +459,96 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         })}
       </div>
 
-      {isRecordingMacro && (
-        <button
-          type="button"
-          onClick={actions.onToggleMacroRecord}
-          className="flex shrink-0 items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
-          style={{
-            backgroundColor: 'rgba(224, 108, 117, 0.16)',
-            color: 'var(--npp-dirty)',
-          }}
-        >
-          <Circle className="h-2.5 w-2.5 fill-current" />
-          Gravando macro
-        </button>
-      )}
+      <div className="flex shrink-0 items-center gap-2">
+        {isRecordingMacro && (
+          <button
+            type="button"
+            onClick={actions.onToggleMacroRecord}
+            className="flex shrink-0 items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
+            style={{
+              backgroundColor: 'rgba(224, 108, 117, 0.16)',
+              color: 'var(--npp-dirty)',
+            }}
+          >
+            <Circle className="h-2.5 w-2.5 fill-current" />
+            {t.menu.recordingMacroBadge}
+          </button>
+        )}
+
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            title={t.menu.uiLanguage}
+            aria-label={t.menu.uiLanguage}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              setOpenMenu(null);
+              setLangMenuOpen(
+                langMenuOpen
+                  ? null
+                  : {
+                      right: Math.max(8, window.innerWidth - rect.right),
+                      top: rect.bottom + 2,
+                    }
+              );
+            }}
+            className="flex items-center gap-1 rounded px-1.5 py-1 font-mono text-[11px] font-medium whitespace-nowrap transition-colors duration-100"
+            style={{
+              backgroundColor: langMenuOpen ? 'var(--npp-surface-alt)' : 'transparent',
+              color: langMenuOpen ? 'var(--npp-text)' : 'var(--npp-text-muted)',
+            }}
+          >
+            <Globe className="h-3.5 w-3.5" />
+            <span>{currentLocaleMeta.shortLabel}</span>
+          </button>
+
+          {langMenuOpen && (
+            <div
+              className="animate-npp-pop fixed z-50 w-44 rounded-md border py-1 shadow-xl"
+              style={{
+                right: `${langMenuOpen.right}px`,
+                top: `${langMenuOpen.top}px`,
+                backgroundColor: 'var(--npp-chrome)',
+                borderColor: 'var(--npp-border)',
+                color: 'var(--npp-text)',
+              }}
+            >
+              {LOCALE_OPTIONS.map((loc) => (
+                <button
+                  key={loc.id}
+                  type="button"
+                  onClick={() => {
+                    setLangMenuOpen(null);
+                    actions.onSetLocale(loc.id);
+                  }}
+                  className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs transition-colors"
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = 'var(--npp-accent-soft)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = 'transparent';
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="flex h-3.5 w-3.5 items-center justify-center">
+                      {locale === loc.id && (
+                        <Check className="h-3.5 w-3.5" style={{ color: 'var(--npp-accent)' }} />
+                      )}
+                    </span>
+                    <span>{loc.label}</span>
+                  </span>
+                  <span
+                    className="font-mono text-[10px]"
+                    style={{ color: 'var(--npp-text-subtle)' }}
+                  >
+                    {loc.shortLabel}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 };

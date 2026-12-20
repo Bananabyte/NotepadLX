@@ -12,20 +12,21 @@ Editor de código e texto leve inspirado no **Notepad++**, desenvolvido em portu
 - **Comparação lado a lado (Diff)** — compare duas abas rapidamente.
 - **Ferramentas de produtividade** — Lista de Funções, Marcadores, Mapa do Documento, Macros, conversão de fim de linha (`LF` / `CRLF` / `CR`) e visualização de espaços/quebras.
 - **5 temas inclusos** — Adwaita Escuro (Linux), Clássico Claro (N++), Obsidian / Monokai, Nord e Solarized Claro.
+- **Interface multilíngue (i18n)** — alterne facilmente entre **Português (BR)**, **English**, **Español**, **Italiano**, **Deutsch**, **Français** e **Русский** pelo ícone de globo no canto superior direito ou em **Visualizar**.
 - **Barra lateral compacta** — ícones sempre visíveis à esquerda; clique para abrir ou recolher apenas o painel de conteúdo.
 
 ## 📥 Instalação no Linux (`.deb`)
 
-Baixe a versão mais recente na aba **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** do repositório (ou em `public/downloads/notepadlx_1.2.1_all.deb`) e instale com:
+Baixe a versão mais recente na aba **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** do repositório (ou em `public/downloads/notepadlx_1.3.0_all.deb`) e instale com:
 
 ```bash
-sudo apt install ./notepadlx_1.2.1_all.deb
+sudo apt install ./notepadlx_1.3.0_all.deb
 ```
 
 Se estiver instalando como `root` a partir de outra pasta, informe o caminho completo do arquivo:
 
 ```bash
-apt install /home/SEU_USUARIO/Downloads/notepadlx_1.2.1_all.deb
+apt install /home/SEU_USUARIO/Downloads/notepadlx_1.3.0_all.deb
 ```
 
 **Requisitos do pacote:** `nodejs (>= 18)`, `python3 (>= 3.8)` e `xdg-utils` (instalados automaticamente pelo `apt`).
@@ -64,9 +65,9 @@ O workflow `.github/workflows/release-deb.yml` compila o projeto e publica autom
 
 1. Acesse a aba **Actions** do repositório.
 2. Selecione **Build e Publicar Release (.deb)** no menu lateral esquerdo.
-3. Clique em **Run workflow** e confirme a tag (ex.: `v1.2.1`).
+3. Clique em **Run workflow** e confirme a tag (ex.: `v1.3.0`).
 
-Também dispara automaticamente ao enviar uma tag iniciada por `v` (ex.: `v1.2.1`).
+Também dispara automaticamente ao enviar uma tag iniciada por `v` (ex.: `v1.3.0`).
 
 ## 📄 Licença
 

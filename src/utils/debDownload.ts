@@ -1,4 +1,4 @@
-const DEB_FILE_NAME = 'notepadlx_1.2.1_all.deb';
+export const DEB_FILE_NAME = 'notepadlx_1.3.0_all.deb';
 const DEB_URL = `/downloads/${DEB_FILE_NAME}`;
 const DEB_MAGIC = '!<arch>\n';
 

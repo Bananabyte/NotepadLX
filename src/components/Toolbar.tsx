@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { EditorSettings } from '../types/editor';
 import { isSchemeDark } from '../utils/themes';
+import { useI18n } from '../i18n/I18nContext';
 
 interface ToolbarProps {
   settings: EditorSettings;
@@ -157,6 +158,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onPlayMacro,
   onQuickToggleTheme,
 }) => {
+  const { t } = useI18n();
   const dark = isSchemeDark(settings.colorScheme);
 
   return (
@@ -167,75 +169,75 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         borderColor: 'var(--npp-border)',
       }}
     >
-      <ToolBtn title="Novo arquivo (Ctrl+N)" onClick={onNewTab}>
+      <ToolBtn title={t.toolbar.newFile} onClick={onNewTab}>
         <FilePlus2 className="h-4 w-4" />
       </ToolBtn>
-      <ToolBtn title="Abrir arquivo local (Ctrl+O)" onClick={onOpenFiles}>
+      <ToolBtn title={t.toolbar.openFile} onClick={onOpenFiles}>
         <FolderOpen className="h-4 w-4" />
       </ToolBtn>
-      <ToolBtn title="Salvar / Baixar aba atual (Ctrl+S)" onClick={onSave}>
+      <ToolBtn title={t.toolbar.saveTab} onClick={onSave}>
         <Save className="h-4 w-4" />
       </ToolBtn>
-      <ToolBtn title="Salvar todas as abas alteradas (Ctrl+Shift+S)" onClick={onSaveAll} badge={dirtyCount}>
+      <ToolBtn title={t.toolbar.saveAll} onClick={onSaveAll} badge={dirtyCount}>
         <SaveAll className="h-4 w-4" />
       </ToolBtn>
-      <ToolBtn title="Fechar aba atual (Ctrl+W)" onClick={onCloseTab}>
+      <ToolBtn title={t.toolbar.closeTab} onClick={onCloseTab}>
         <X className="h-4 w-4" />
       </ToolBtn>
 
       <Divider />
 
-      <ToolBtn title="Desfazer (Ctrl+Z)" onClick={onUndo}>
+      <ToolBtn title={t.toolbar.undo} onClick={onUndo}>
         <Undo2 className="h-4 w-4" />
       </ToolBtn>
-      <ToolBtn title="Refazer (Ctrl+Y)" onClick={onRedo}>
+      <ToolBtn title={t.toolbar.redo} onClick={onRedo}>
         <Redo2 className="h-4 w-4" />
       </ToolBtn>
 
       <Divider />
 
-      <ToolBtn title="Localizar (Ctrl+F)" onClick={onOpenFind}>
+      <ToolBtn title={t.toolbar.find} onClick={onOpenFind}>
         <Search className="h-4 w-4" />
       </ToolBtn>
-      <ToolBtn title="Substituir (Ctrl+H)" onClick={onOpenReplace}>
+      <ToolBtn title={t.toolbar.replace} onClick={onOpenReplace}>
         <Replace className="h-4 w-4" />
       </ToolBtn>
-      <ToolBtn title="Alternar marcador na linha (Ctrl+F2)" onClick={onToggleBookmark}>
+      <ToolBtn title={t.toolbar.bookmark} onClick={onToggleBookmark}>
         <Bookmark className="h-4 w-4" />
       </ToolBtn>
 
       <Divider />
 
       <ToolBtn
-        title="Quebra de linha automática"
+        title={t.toolbar.wordWrap}
         active={settings.wordWrap}
         onClick={onToggleWordWrap}
       >
         <WrapText className="h-4 w-4" />
       </ToolBtn>
       <ToolBtn
-        title="Mostrar espaços, tabs e quebras de linha (¶)"
+        title={t.toolbar.whitespace}
         active={settings.showWhitespace}
         onClick={onToggleWhitespace}
       >
         <Pilcrow className="h-4 w-4" />
       </ToolBtn>
       <ToolBtn
-        title="Painel lateral"
+        title={t.toolbar.sidebar}
         active={settings.showSidebar}
         onClick={onToggleSidebar}
       >
         <PanelLeft className="h-4 w-4" />
       </ToolBtn>
       <ToolBtn
-        title="Conexões FTP / SFTP (NppFTP)"
+        title={t.toolbar.ftp}
         active={settings.showSidebar && settings.sidebarTab === 'ftp'}
         onClick={onToggleFtp}
       >
         <Server className="h-4 w-4" />
       </ToolBtn>
       <ToolBtn
-        title="Mapa do documento"
+        title={t.toolbar.minimap}
         active={settings.showMinimap}
         onClick={onToggleMinimap}
       >
@@ -245,36 +247,36 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       <Divider />
 
       <ToolBtn
-        title="Vista dividida lado a lado (Ctrl+\)"
+        title={t.toolbar.splitView}
         active={splitView}
         onClick={onToggleSplit}
       >
         <Columns2 className="h-4 w-4" />
       </ToolBtn>
-      <ToolBtn title="Comparar duas abas (Diff)" onClick={onOpenDiff}>
+      <ToolBtn title={t.toolbar.diff} onClick={onOpenDiff}>
         <GitCompareArrows className="h-4 w-4" />
       </ToolBtn>
 
       <Divider />
 
-      <ToolBtn title="Diminuir zoom (Ctrl+-)" onClick={onZoomOut}>
+      <ToolBtn title={t.toolbar.zoomOut} onClick={onZoomOut}>
         <ZoomOut className="h-4 w-4" />
       </ToolBtn>
-      <ToolBtn title="Aumentar zoom (Ctrl++)" onClick={onZoomIn}>
+      <ToolBtn title={t.toolbar.zoomIn} onClick={onZoomIn}>
         <ZoomIn className="h-4 w-4" />
       </ToolBtn>
 
       <Divider />
 
       <ToolBtn
-        title={isRecordingMacro ? 'Parar gravação de macro' : 'Gravar macro'}
+        title={isRecordingMacro ? t.toolbar.stopMacro : t.toolbar.recordMacro}
         danger={isRecordingMacro}
         onClick={onToggleMacroRecord}
       >
         {isRecordingMacro ? <Square className="h-3.5 w-3.5 fill-current" /> : <CircleDot className="h-4 w-4" />}
       </ToolBtn>
       <ToolBtn
-        title="Reproduzir última macro"
+        title={t.toolbar.playMacro}
         disabled={!hasMacro || isRecordingMacro}
         onClick={onPlayMacro}
       >
@@ -284,7 +286,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       <div className="flex-1" />
 
       <ToolBtn
-        title={dark ? 'Alternar para tema claro (Clássico N++)' : 'Alternar para tema escuro (Adwaita)'}
+        title={dark ? t.toolbar.switchToLight : t.toolbar.switchToDark}
         onClick={onQuickToggleTheme}
       >
         {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}

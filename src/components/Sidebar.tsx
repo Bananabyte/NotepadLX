@@ -20,6 +20,7 @@ import {
 } from '../types/editor';
 import { getLanguageMeta } from '../utils/languages';
 import { FtpPanel } from './FtpPanel';
+import { useI18n } from '../i18n/I18nContext';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -78,6 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenRemoteFile,
   onNotify,
 }) => {
+  const { t, fmt } = useI18n();
   const [filterText, setFilterText] = useState('');
 
   const filteredTabs = useMemo(() => {
@@ -93,9 +95,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       .sort((a, b) => a - b)
       .map((line) => ({
         line,
-        preview: lines[line - 1]?.trim() || '(linha vazia)',
+        preview: lines[line - 1]?.trim() || t.sidebar.emptyLine,
       }));
-  }, [activeTab.bookmarks, activeTab.content]);
+  }, [activeTab.bookmarks, activeTab.content, t.sidebar.emptyLine]);
 
   const groupedMatches = useMemo(() => {
     const map = new Map<string, { tabId: string; tabName: string; items: SearchMatch[] }>();
@@ -108,23 +110,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [searchMatches]);
 
   const railButtons: Array<{ id: SidebarTab; title: string; icon: React.ReactNode; count?: number; connected?: boolean }> = [
-    { id: 'files', title: 'Abas e Arquivos', icon: <Files className="h-4 w-4" /> },
-    { id: 'ftp', title: 'FTP / SFTP (NppFTP)', icon: <Server className="h-4 w-4" />, connected: Boolean(connectedFtpProfile) },
-    { id: 'functions', title: 'Lista de Funções', icon: <Braces className="h-4 w-4" />, count: functions.length || undefined },
-    { id: 'bookmarks', title: 'Marcadores', icon: <Bookmark className="h-4 w-4" />, count: bookmarkEntries.length || undefined },
-    { id: 'search', title: 'Resultados da Busca', icon: <Search className="h-4 w-4" />, count: searchMatches.length || undefined },
+    { id: 'files', title: t.sidebar.filesRail, icon: <Files className="h-4 w-4" /> },
+    { id: 'ftp', title: t.sidebar.ftpRail, icon: <Server className="h-4 w-4" />, connected: Boolean(connectedFtpProfile) },
+    { id: 'functions', title: t.sidebar.functionsRail, icon: <Braces className="h-4 w-4" />, count: functions.length || undefined },
+    { id: 'bookmarks', title: t.sidebar.bookmarksRail, icon: <Bookmark className="h-4 w-4" />, count: bookmarkEntries.length || undefined },
+    { id: 'search', title: t.sidebar.searchRail, icon: <Search className="h-4 w-4" />, count: searchMatches.length || undefined },
   ];
 
   const panelTitle =
     activePanel === 'files'
-      ? 'Explorador de Abas'
+      ? t.sidebar.filesTitle
       : activePanel === 'ftp'
-        ? 'FTP / SFTP'
+        ? t.sidebar.ftpTitle
         : activePanel === 'functions'
-          ? 'Lista de Funções'
+          ? t.sidebar.functionsTitle
           : activePanel === 'bookmarks'
-            ? 'Marcadores'
-            : 'Resultados da Busca';
+            ? t.sidebar.bookmarksTitle
+            : t.sidebar.searchTitle;
 
   return (
     <aside
@@ -148,7 +150,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               key={btn.id}
               type="button"
-              title={active ? `Ocultar ${btn.title}` : btn.title}
+              title={active ? `${t.sidebar.hidePrefix} ${btn.title}` : btn.title}
               aria-label={btn.title}
               aria-pressed={active}
               onClick={() => onChangePanel(btn.id)}
@@ -163,7 +165,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span
                   className="absolute right-1 top-1 h-2 w-2 rounded-full"
                   style={{ backgroundColor: 'var(--npp-accent)' }}
-                  title="Conectado ao servidor remoto"
+                  title={t.sidebar.connectedTooltip}
                 />
               )}
               {btn.count !== undefined && !btn.connected && (
@@ -193,7 +195,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onCloseSidebar}
-            aria-label="Ocultar painel lateral"
+            aria-label={t.sidebar.hidePanelAria}
             className="flex h-5 w-5 items-center justify-center rounded opacity-70 hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
@@ -214,7 +216,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                 >
                   <FilePlus2 className="h-3 w-3" />
-                  Novo
+                  {t.sidebar.newBtn}
                 </button>
                 <button
                   type="button"
@@ -226,7 +228,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                 >
                   <FolderOpen className="h-3 w-3" />
-                  Abrir
+                  {t.sidebar.openBtn}
                 </button>
               </div>
 
@@ -234,7 +236,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="text"
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
-                placeholder="Filtrar abas..."
+                placeholder={t.sidebar.filterPlaceholder}
                 className="w-full rounded border px-2 py-1 text-[11px] outline-none"
                 style={{
                   backgroundColor: 'var(--npp-bg)',
@@ -276,7 +278,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           e.stopPropagation();
                           onCloseTab(tab.id);
                         }}
-                        aria-label={`Fechar ${tab.name}`}
+                        aria-label={fmt(t.tabs.closeTabAria, { name: tab.name })}
                         className="rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-75 hover:!opacity-100"
                       >
                         <X className="h-3 w-3" />
@@ -286,7 +288,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 })}
                 {filteredTabs.length === 0 && (
                   <p className="px-2 py-3 text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
-                    Nenhuma aba encontrada.
+                    {t.sidebar.noTabsFound}
                   </p>
                 )}
               </div>
@@ -300,7 +302,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className="mb-1 px-1 text-[10px] font-medium"
                     style={{ color: 'var(--npp-text-subtle)' }}
                   >
-                    Abertos recentemente
+                    {t.sidebar.recentOpened}
                   </div>
                   <div className="space-y-0.5">
                     {recentNames.slice(0, 6).map((name) => (
@@ -324,7 +326,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="mb-1.5 truncate px-1 text-[11px]"
                 style={{ color: 'var(--npp-text-subtle)' }}
               >
-                {activeTab.name} · {functions.length} símbolo{functions.length === 1 ? '' : 's'}
+                {fmt(functions.length === 1 ? t.sidebar.symbolCountOne : t.sidebar.symbolCountMany, {
+                  name: activeTab.name,
+                  count: functions.length,
+                })}
               </div>
               {functions.map((sym, idx) => (
                 <button
@@ -339,7 +344,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="min-w-0">
                     <div className="truncate font-mono text-[11px] font-medium">{sym.name}</div>
                     <div className="text-[10px]" style={{ color: 'var(--npp-text-subtle)' }}>
-                      {sym.kind}
+                      {t.symbolKinds[sym.kind]}
                     </div>
                   </div>
                   <span
@@ -352,7 +357,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ))}
               {functions.length === 0 && (
                 <p className="px-2 py-4 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
-                  Nenhuma função, classe ou seção reconhecida neste arquivo.
+                  {t.sidebar.noSymbols}
                 </p>
               )}
             </div>
@@ -362,7 +367,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="space-y-1">
               <div className="mb-1.5 flex items-center justify-between px-1">
                 <span className="truncate text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
-                  {bookmarkEntries.length} marcador{bookmarkEntries.length === 1 ? '' : 'es'}
+                  {fmt(bookmarkEntries.length === 1 ? t.sidebar.bookmarkCountOne : t.sidebar.bookmarkCountMany, {
+                    count: bookmarkEntries.length,
+                  })}
                 </span>
                 {bookmarkEntries.length > 0 && (
                   <button
@@ -372,7 +379,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     style={{ color: 'var(--npp-dirty)' }}
                   >
                     <Trash2 className="h-3 w-3" />
-                    Limpar
+                    {t.common.clear}
                   </button>
                 )}
               </div>
@@ -386,7 +393,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="font-mono text-[10px] font-semibold tabular-nums" style={{ color: '#3584e4' }}>
-                      Linha {bm.line}
+                      {fmt(t.sidebar.linePrefix, { line: bm.line })}
                     </div>
                     <div className="truncate font-mono text-[10px]" style={{ color: 'var(--npp-text-muted)' }}>
                       {bm.preview}
@@ -398,7 +405,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       e.stopPropagation();
                       onRemoveBookmark(bm.line);
                     }}
-                    aria-label={`Remover marcador da linha ${bm.line}`}
+                    aria-label={fmt(t.sidebar.removeBookmarkAria, { line: bm.line })}
                     className="rounded p-0.5 opacity-0 group-hover:opacity-75 hover:!opacity-100"
                   >
                     <X className="h-3 w-3" />
@@ -407,7 +414,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ))}
               {bookmarkEntries.length === 0 && (
                 <p className="px-2 py-4 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
-                  Clique na margem esquerda ou pressione Ctrl+F2 para marcar linhas importantes.
+                  {t.sidebar.noBookmarksHint}
                 </p>
               )}
             </div>
@@ -432,7 +439,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="truncate text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
                   {lastSearchQuery
                     ? `"${lastSearchQuery}" · ${searchMatches.length}`
-                    : 'Sem busca ativa'}
+                    : t.sidebar.noActiveSearch}
                 </span>
                 {searchMatches.length > 0 && (
                   <button
@@ -441,7 +448,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className="text-[10px] hover:underline"
                     style={{ color: 'var(--npp-text-muted)' }}
                   >
-                    Limpar
+                    {t.common.clear}
                   </button>
                 )}
               </div>
@@ -482,7 +489,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
               {searchMatches.length === 0 && (
                 <p className="px-2 py-4 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
-                  Use Ctrl+Shift+F para pesquisar um texto ou expressão regular em todas as abas abertas.
+                  {t.sidebar.noSearchHint}
                 </p>
               )}
             </div>

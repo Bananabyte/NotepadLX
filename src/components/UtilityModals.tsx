@@ -3,7 +3,8 @@ import { Check, Copy, RefreshCw, X } from 'lucide-react';
 import { EditorTab } from '../types/editor';
 import { countWords, generateUuid, sha256Hex } from '../utils/textTransforms';
 import { getLanguageMeta } from '../utils/languages';
-import { downloadDebPackage } from '../utils/debDownload';
+import { DEB_FILE_NAME, downloadDebPackage } from '../utils/debDownload';
+import { useI18n } from '../i18n/I18nContext';
 
 interface ModalShellProps {
   title: string;
@@ -18,6 +19,8 @@ const ModalShell: React.FC<ModalShellProps> = ({
   width = 'max-w-lg',
   children,
 }) => {
+  const { t } = useI18n();
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -49,7 +52,7 @@ const ModalShell: React.FC<ModalShellProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar janela"
+            aria-label={t.modals.closeAria}
             className="flex h-6 w-6 items-center justify-center rounded opacity-70 hover:opacity-100"
           >
             <X className="h-4 w-4" />
@@ -65,6 +68,7 @@ export const StatsModal: React.FC<{ tab: EditorTab; onClose: () => void }> = ({
   tab,
   onClose,
 }) => {
+  const { t, fmt, numberLocale } = useI18n();
   const lines = tab.content.split(/\r?\n/);
   const blankLines = lines.filter((l) => l.trim() === '').length;
   const charsNoSpaces = tab.content.replace(/\s/g, '').length;
@@ -72,23 +76,24 @@ export const StatsModal: React.FC<{ tab: EditorTab; onClose: () => void }> = ({
   const bytes = new Blob([tab.content]).size;
   const maxLineLen = lines.reduce((max, l) => Math.max(max, l.length), 0);
   const meta = getLanguageMeta(tab.language);
+  const langLabel = meta.id === 'plaintext' ? t.languages.plaintext : meta.label;
 
   const rows = [
-    ['Arquivo', tab.name],
-    ['Linguagem', meta.label],
-    ['Codificação / EOL', `${tab.encoding} · ${tab.eol}`],
-    ['Total de linhas', lines.length.toLocaleString('pt-BR')],
-    ['Linhas vazias', blankLines.toLocaleString('pt-BR')],
-    ['Maior linha', `${maxLineLen.toLocaleString('pt-BR')} caracteres`],
-    ['Palavras', words.toLocaleString('pt-BR')],
-    ['Caracteres (com espaços)', tab.content.length.toLocaleString('pt-BR')],
-    ['Caracteres (sem espaços)', charsNoSpaces.toLocaleString('pt-BR')],
-    ['Tamanho em disco (UTF-8)', `${bytes.toLocaleString('pt-BR')} bytes`],
-    ['Marcadores ativos', tab.bookmarks.length.toLocaleString('pt-BR')],
+    [t.modals.statsFile, tab.name],
+    [t.modals.statsLanguage, langLabel],
+    [t.modals.statsEncoding, `${tab.encoding} · ${tab.eol}`],
+    [t.modals.statsTotalLines, lines.length.toLocaleString(numberLocale)],
+    [t.modals.statsBlankLines, blankLines.toLocaleString(numberLocale)],
+    [t.modals.statsLongestLine, fmt(t.modals.statsCharsUnit, { count: maxLineLen.toLocaleString(numberLocale) })],
+    [t.modals.statsWords, words.toLocaleString(numberLocale)],
+    [t.modals.statsCharsWithSpaces, tab.content.length.toLocaleString(numberLocale)],
+    [t.modals.statsCharsNoSpaces, charsNoSpaces.toLocaleString(numberLocale)],
+    [t.modals.statsDiskSize, fmt(t.modals.statsBytesUnit, { count: bytes.toLocaleString(numberLocale) })],
+    [t.modals.statsBookmarks, tab.bookmarks.length.toLocaleString(numberLocale)],
   ];
 
   return (
-    <ModalShell title="Estatísticas do documento" onClose={onClose} width="max-w-md">
+    <ModalShell title={t.modals.statsTitle} onClose={onClose} width="max-w-md">
       <div className="divide-y" style={{ borderColor: 'var(--npp-border-subtle)' }}>
         {rows.map(([label, val]) => (
           <div
@@ -109,6 +114,7 @@ export const HashUuidModal: React.FC<{ initialText: string; onClose: () => void 
   initialText,
   onClose,
 }) => {
+  const { t } = useI18n();
   const [text, setText] = useState(initialText);
   const [hash, setHash] = useState('');
   const [uuid, setUuid] = useState(() => generateUuid());
@@ -131,11 +137,11 @@ export const HashUuidModal: React.FC<{ initialText: string; onClose: () => void 
   };
 
   return (
-    <ModalShell title="Gerador SHA-256 e UUID v4" onClose={onClose} width="max-w-lg">
+    <ModalShell title={t.modals.hashTitle} onClose={onClose} width="max-w-lg">
       <div className="space-y-4">
         <div className="space-y-1.5">
           <label className="block font-medium" style={{ color: 'var(--npp-text-muted)' }}>
-            Texto para gerar hash SHA-256
+            {t.modals.hashInputLabel}
           </label>
           <textarea
             value={text}
@@ -165,7 +171,7 @@ export const HashUuidModal: React.FC<{ initialText: string; onClose: () => void 
               style={{ borderColor: 'var(--npp-border)' }}
             >
               {copied === 'hash' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              Copiar
+              {t.common.copy}
             </button>
           </div>
         </div>
@@ -175,7 +181,7 @@ export const HashUuidModal: React.FC<{ initialText: string; onClose: () => void 
           style={{ borderColor: 'var(--npp-border-subtle)' }}
         >
           <label className="block font-medium" style={{ color: 'var(--npp-text-muted)' }}>
-            UUID v4 aleatório
+            {t.modals.uuidLabel}
           </label>
           <div className="flex items-center gap-2">
             <input
@@ -194,7 +200,7 @@ export const HashUuidModal: React.FC<{ initialText: string; onClose: () => void 
               style={{ borderColor: 'var(--npp-border)' }}
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Gerar
+              {t.modals.generate}
             </button>
             <button
               type="button"
@@ -203,7 +209,7 @@ export const HashUuidModal: React.FC<{ initialText: string; onClose: () => void 
               style={{ backgroundColor: 'var(--npp-accent)' }}
             >
               {copied === 'uuid' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              Copiar
+              {t.common.copy}
             </button>
           </div>
         </div>
@@ -213,30 +219,32 @@ export const HashUuidModal: React.FC<{ initialText: string; onClose: () => void 
 };
 
 export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { t } = useI18n();
+  const s = t.modals.shortcutItems;
   const list = [
-    ['Ctrl + N', 'Criar nova aba'],
-    ['Ctrl + O', 'Abrir arquivo local do computador'],
-    ['Ctrl + S', 'Salvar / baixar arquivo atual'],
-    ['Ctrl + Shift + S', 'Salvar todas as abas alteradas'],
-    ['Ctrl + W', 'Fechar aba atual'],
-    ['Ctrl + F / Ctrl + H', 'Localizar / Substituir'],
-    ['Ctrl + Shift + F', 'Localizar em todas as abas'],
-    ['Ctrl + G', 'Ir para linha específica'],
-    ['Ctrl + Espaço', 'Abrir sugestões de autocompletar'],
-    ['Ctrl + D', 'Selecionar próxima ocorrência (multi-cursor)'],
-    ['Alt + Clique', 'Adicionar múltiplos cursores'],
-    ['Alt + Arrastar', 'Seleção retangular / em coluna'],
-    ['Ctrl + /', 'Comentar ou descomentar linha'],
-    ['Ctrl + Shift + D', 'Duplicar linha atual'],
-    ['Alt + ↑ / ↓', 'Mover linha para cima ou para baixo'],
-    ['Ctrl + F2 / F2', 'Alternar / ir para próximo marcador'],
-    ['Ctrl + \\', 'Alternar vista dividida lado a lado'],
-    ['Ctrl + + / - / 0', 'Zoom do editor'],
-    ['F11', 'Modo foco (tela cheia do editor)'],
+    ['Ctrl + N', s.newTab],
+    ['Ctrl + O', s.openFile],
+    ['Ctrl + S', s.saveFile],
+    ['Ctrl + Shift + S', s.saveAll],
+    ['Ctrl + W', s.closeTab],
+    ['Ctrl + F / Ctrl + H', s.findReplace],
+    ['Ctrl + Shift + F', s.findAll],
+    ['Ctrl + G', s.gotoLine],
+    [`Ctrl + ${t.common.space}`, s.autocomplete],
+    ['Ctrl + D', s.multiSelect],
+    ['Alt + Click', s.multiCursor],
+    ['Alt + Drag', s.rectSelect],
+    ['Ctrl + /', s.comment],
+    ['Ctrl + Shift + D', s.duplicate],
+    ['Alt + ↑ / ↓', s.moveLine],
+    ['Ctrl + F2 / F2', s.bookmark],
+    ['Ctrl + \\', s.split],
+    ['Ctrl + + / - / 0', s.zoom],
+    ['F11', s.focus],
   ];
 
   return (
-    <ModalShell title="Atalhos de teclado" onClose={onClose} width="max-w-md">
+    <ModalShell title={t.modals.shortcutsTitle} onClose={onClose} width="max-w-md">
       <div className="divide-y" style={{ borderColor: 'var(--npp-border-subtle)' }}>
         {list.map(([key, desc]) => (
           <div
@@ -262,6 +270,7 @@ export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
 };
 
 export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { t, fmt } = useI18n();
   const [dlState, setDlState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
   const [dlMessage, setDlMessage] = useState<string>('');
 
@@ -271,7 +280,7 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const result = await downloadDebPackage();
     if (result.ok) {
       setDlState('ok');
-      setDlMessage(`Download válido (${Math.round(result.sizeBytes / 1024)} KB · assinatura Debian verificada).`);
+      setDlMessage(fmt(t.modals.aboutDebValid, { size: Math.round(result.sizeBytes / 1024) }));
     } else {
       setDlState('error');
       setDlMessage(result.reason);
@@ -279,7 +288,7 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   };
 
   return (
-    <ModalShell title="Sobre o NotepadLX" onClose={onClose} width="max-w-md">
+    <ModalShell title={t.modals.aboutTitle} onClose={onClose} width="max-w-md">
       <div className="space-y-3 leading-relaxed">
         <div className="flex items-center gap-3">
           <div
@@ -289,16 +298,14 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             <span className="font-mono text-base font-bold">LX</span>
           </div>
           <div>
-            <div className="text-sm font-semibold">NotepadLX 1.2.1</div>
+            <div className="text-sm font-semibold">NotepadLX 1.3.0</div>
             <div className="text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
-              Editor de código inspirado no Notepad++ para Linux (com FTP/SFTP e Autocompletar)
+              {t.modals.aboutSubtitle}
             </div>
           </div>
         </div>
 
-        <p style={{ color: 'var(--npp-text-muted)' }}>
-          Projetado para oferecer a mesma agilidade do Notepad++ em ambientes Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch e derivados), com abas persistentes, conversão direta LF/CRLF, comparação de arquivos, lista de funções e suporte a macros.
-        </p>
+        <p style={{ color: 'var(--npp-text-muted)' }}>{t.modals.aboutDesc}</p>
 
         <div
           className="space-y-2 rounded border p-3"
@@ -307,7 +314,7 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             borderColor: 'var(--npp-border-subtle)',
           }}
         >
-          <div className="font-semibold">Instalar pacote .deb (Debian / Ubuntu)</div>
+          <div className="font-semibold">{t.modals.aboutDebTitle}</div>
           <button
             type="button"
             disabled={dlState === 'loading'}
@@ -315,7 +322,9 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             className="inline-flex items-center gap-2 rounded px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
             style={{ backgroundColor: 'var(--npp-accent)' }}
           >
-            {dlState === 'loading' ? 'Verificando pacote...' : 'Baixar notepadlx_1.2.1_all.deb'}
+            {dlState === 'loading'
+              ? t.modals.aboutDebChecking
+              : fmt(t.modals.aboutDebDownload, { file: DEB_FILE_NAME })}
           </button>
           {dlMessage && (
             <p
@@ -332,16 +341,16 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               borderColor: 'var(--npp-border)',
             }}
           >
-            apt install /home/usuario/Downloads/notepadlx_1.2.1_all.deb
+            apt install /home/usuario/Downloads/{DEB_FILE_NAME}
           </div>
           <p className="text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
-            Já inclui o servidor local para FTP, FTPS e SFTP funcionando direto pelo menu de aplicativos ou com{' '}
+            {t.modals.aboutDebNote}{' '}
             <span className="font-mono">notepadlx arquivo.sh</span>.
           </p>
         </div>
 
         <p className="text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
-          Todas as suas abas e configurações ficam salvas localmente. Nenhum texto é enviado para servidores externos.
+          {t.modals.aboutPrivacy}
         </p>
       </div>
     </ModalShell>
@@ -353,10 +362,11 @@ export const RenameTabModal: React.FC<{
   onConfirm: (newName: string) => void;
   onClose: () => void;
 }> = ({ initialName, onConfirm, onClose }) => {
+  const { t } = useI18n();
   const [name, setName] = useState(initialName);
 
   return (
-    <ModalShell title="Renomear aba" onClose={onClose} width="max-w-sm">
+    <ModalShell title={t.modals.renameTitle} onClose={onClose} width="max-w-sm">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -367,7 +377,7 @@ export const RenameTabModal: React.FC<{
       >
         <div>
           <label className="mb-1 block text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
-            Nome do arquivo (a linguagem será atualizada pela extensão)
+            {t.modals.renameLabel}
           </label>
           <input
             autoFocus
@@ -389,14 +399,14 @@ export const RenameTabModal: React.FC<{
             className="rounded border px-3 py-1.5 font-medium"
             style={{ borderColor: 'var(--npp-border)' }}
           >
-            Cancelar
+            {t.common.cancel}
           </button>
           <button
             type="submit"
             className="rounded px-3.5 py-1.5 font-medium text-white"
             style={{ backgroundColor: 'var(--npp-accent)' }}
           >
-            Renomear
+            {t.common.rename}
           </button>
         </div>
       </form>
@@ -409,41 +419,46 @@ export const ConfirmCloseModal: React.FC<{
   onSaveAndClose: () => void;
   onDiscard: () => void;
   onClose: () => void;
-}> = ({ tabName, onSaveAndClose, onDiscard, onClose }) => (
-  <ModalShell title="Alterações não salvas" onClose={onClose} width="max-w-sm">
-    <div className="space-y-4">
-      <p style={{ color: 'var(--npp-text-muted)' }}>
-        A aba <strong style={{ color: 'var(--npp-text)' }}>{tabName}</strong> possui alterações não salvas. Deseja baixar o arquivo antes de fechar?
-      </p>
-      <div className="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded border px-3 py-1.5 font-medium"
-          style={{ borderColor: 'var(--npp-border)' }}
-        >
-          Cancelar
-        </button>
-        <button
-          type="button"
-          onClick={onDiscard}
-          className="rounded border px-3 py-1.5 font-medium"
-          style={{
-            borderColor: 'var(--npp-dirty)',
-            color: 'var(--npp-dirty)',
-          }}
-        >
-          Descartar
-        </button>
-        <button
-          type="button"
-          onClick={onSaveAndClose}
-          className="rounded px-3.5 py-1.5 font-medium text-white"
-          style={{ backgroundColor: 'var(--npp-accent)' }}
-        >
-          Salvar e fechar
-        </button>
+}> = ({ tabName, onSaveAndClose, onDiscard, onClose }) => {
+  const { t } = useI18n();
+  return (
+    <ModalShell title={t.modals.confirmCloseTitle} onClose={onClose} width="max-w-sm">
+      <div className="space-y-4">
+        <p style={{ color: 'var(--npp-text-muted)' }}>
+          {t.modals.confirmCloseBodyBefore}
+          <strong style={{ color: 'var(--npp-text)' }}>{tabName}</strong>
+          {t.modals.confirmCloseBodyAfter}
+        </p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded border px-3 py-1.5 font-medium"
+            style={{ borderColor: 'var(--npp-border)' }}
+          >
+            {t.common.cancel}
+          </button>
+          <button
+            type="button"
+            onClick={onDiscard}
+            className="rounded border px-3 py-1.5 font-medium"
+            style={{
+              borderColor: 'var(--npp-dirty)',
+              color: 'var(--npp-dirty)',
+            }}
+          >
+            {t.modals.discard}
+          </button>
+          <button
+            type="button"
+            onClick={onSaveAndClose}
+            className="rounded px-3.5 py-1.5 font-medium text-white"
+            style={{ backgroundColor: 'var(--npp-accent)' }}
+          >
+            {t.modals.saveAndClose}
+          </button>
+        </div>
       </div>
-    </div>
-  </ModalShell>
-);
+    </ModalShell>
+  );
+};

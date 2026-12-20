@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Copy, GitCompareArrows, Pencil, Plus, X } from 'lucide-react';
 import { EditorTab } from '../types/editor';
 import { getLanguageMeta } from '../utils/languages';
+import { useI18n } from '../i18n/I18nContext';
 
 interface TabBarProps {
   tabs: EditorTab[];
@@ -33,6 +34,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   onReorder,
   onNewTab,
 }) => {
+  const { t, fmt } = useI18n();
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
@@ -104,7 +106,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                 e.stopPropagation();
                 setCtxMenu({ x: e.clientX, y: e.clientY, tabId: tab.id });
               }}
-              title={`${tab.name}${tab.remote ? ` (${tab.remote.protocol.toUpperCase()} ${tab.remote.host}:${tab.remote.remotePath})` : ''}${isDirty ? ' (não salvo)' : ''} — ${meta.label}`}
+              title={`${tab.name}${tab.remote ? ` (${tab.remote.protocol.toUpperCase()} ${tab.remote.host}:${tab.remote.remotePath})` : ''}${isDirty ? t.tabs.unsavedSuffix : ''} — ${meta.id === 'plaintext' ? t.languages.plaintext : meta.label}`}
               className="group relative flex h-[30px] max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t border-x border-t px-2.5 text-xs transition-colors duration-100"
               style={{
                 backgroundColor: isActive ? 'var(--npp-active-tab)' : 'transparent',
@@ -132,7 +134,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                 <span
                   className="shrink-0 text-xs font-bold leading-none"
                   style={{ color: 'var(--npp-dirty)' }}
-                  title="Alterações não salvas"
+                  title={t.tabs.unsavedChanges}
                 >
                   •
                 </span>
@@ -140,7 +142,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               {!compact && (
                 <button
                   type="button"
-                  aria-label={`Fechar ${tab.name}`}
+                  aria-label={fmt(t.tabs.closeTabAria, { name: tab.name })}
                   onClick={(e) => {
                     e.stopPropagation();
                     onClose(tab.id);
@@ -165,8 +167,8 @@ export const TabBar: React.FC<TabBarProps> = ({
         <button
           type="button"
           onClick={onNewTab}
-          title="Nova aba (Ctrl+N)"
-          aria-label="Nova aba"
+          title={t.tabs.newTabTitle}
+          aria-label={t.tabs.newTabAria}
           className="ml-1 mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded transition-colors"
           style={{ color: 'var(--npp-text-muted)' }}
           onMouseEnter={(e) => {
@@ -195,9 +197,9 @@ export const TabBar: React.FC<TabBarProps> = ({
           onClick={(e) => e.stopPropagation()}
         >
           {[
-            { label: 'Renomear aba', icon: <Pencil className="h-3.5 w-3.5" />, fn: () => onRename(ctxMenu.tabId) },
-            { label: 'Duplicar aba', icon: <Copy className="h-3.5 w-3.5" />, fn: () => onDuplicate(ctxMenu.tabId) },
-            { label: 'Comparar com outra aba...', icon: <GitCompareArrows className="h-3.5 w-3.5" />, fn: () => onCompareWith(ctxMenu.tabId) },
+            { label: t.tabs.renameTab, icon: <Pencil className="h-3.5 w-3.5" />, fn: () => onRename(ctxMenu.tabId) },
+            { label: t.tabs.duplicateTab, icon: <Copy className="h-3.5 w-3.5" />, fn: () => onDuplicate(ctxMenu.tabId) },
+            { label: t.tabs.compareWith, icon: <GitCompareArrows className="h-3.5 w-3.5" />, fn: () => onCompareWith(ctxMenu.tabId) },
           ].map((item) => (
             <button
               key={item.label}
@@ -216,9 +218,9 @@ export const TabBar: React.FC<TabBarProps> = ({
           ))}
           <div className="my-1 border-t" style={{ borderColor: 'var(--npp-border-subtle)' }} />
           {[
-            { label: 'Fechar aba', fn: () => onClose(ctxMenu.tabId) },
-            { label: 'Fechar outras abas', fn: () => onCloseOthers(ctxMenu.tabId) },
-            { label: 'Fechar abas à direita', fn: () => onCloseRight(ctxMenu.tabId) },
+            { label: t.tabs.closeTab, fn: () => onClose(ctxMenu.tabId) },
+            { label: t.tabs.closeOthers, fn: () => onCloseOthers(ctxMenu.tabId) },
+            { label: t.tabs.closeRight, fn: () => onCloseRight(ctxMenu.tabId) },
           ].map((item) => (
             <button
               key={item.label}

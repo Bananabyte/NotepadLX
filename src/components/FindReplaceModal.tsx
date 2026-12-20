@@ -8,6 +8,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 
 export interface FindOptions {
   caseSensitive: boolean;
@@ -46,6 +47,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
   totalLines,
   currentLine,
 }) => {
+  const { t, fmt, numberLocale } = useI18n();
   const [query, setQuery] = useState(initialQuery);
   const [replacement, setReplacement] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
@@ -108,26 +110,26 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
         <div className="flex items-center gap-0.5 text-xs">
           {(
             [
-              { id: 'find', label: 'Localizar' },
-              { id: 'replace', label: 'Substituir' },
-              { id: 'findInFiles', label: 'Nas abas' },
-              { id: 'gotoLine', label: 'Ir p/ linha' },
+              { id: 'find', label: t.find.tabFind },
+              { id: 'replace', label: t.find.tabReplace },
+              { id: 'findInFiles', label: t.find.tabInTabs },
+              { id: 'gotoLine', label: t.find.tabGoto },
             ] as const
-          ).map((t) => (
+          ).map((tab) => (
             <button
-              key={t.id}
+              key={tab.id}
               type="button"
               onClick={() => {
-                onChangeMode(t.id);
+                onChangeMode(tab.id);
                 setFeedback(null);
               }}
               className="rounded-t border-b-2 px-2.5 py-1.5 font-medium whitespace-nowrap transition-colors"
               style={{
-                borderBottomColor: mode === t.id ? 'var(--npp-accent)' : 'transparent',
-                color: mode === t.id ? 'var(--npp-text)' : 'var(--npp-text-muted)',
+                borderBottomColor: mode === tab.id ? 'var(--npp-accent)' : 'transparent',
+                color: mode === tab.id ? 'var(--npp-text)' : 'var(--npp-text-muted)',
               }}
             >
-              {t.label}
+              {tab.label}
             </button>
           ))}
         </div>
@@ -135,7 +137,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Fechar janela de busca"
+          aria-label={t.find.closeAria}
           className="mb-1 flex h-6 w-6 items-center justify-center rounded transition-colors"
           style={{ color: 'var(--npp-text-subtle)' }}
           onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--npp-surface-alt)')}
@@ -150,7 +152,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
         {mode === 'gotoLine' ? (
           <div className="space-y-2.5">
             <label className="block text-[11px] font-medium" style={{ color: 'var(--npp-text-muted)' }}>
-              Número da linha (1 até {totalLines.toLocaleString('pt-BR')})
+              {fmt(t.find.lineLabel, { total: totalLines.toLocaleString(numberLocale) })}
             </label>
             <div className="flex gap-2">
               <input
@@ -180,7 +182,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
                 style={{ backgroundColor: 'var(--npp-accent)' }}
               >
                 <Hash className="h-3.5 w-3.5" />
-                Ir
+                {t.find.go}
               </button>
             </div>
           </div>
@@ -189,14 +191,14 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <label className="w-20 shrink-0 text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
-                  Localizar
+                  {t.find.findLabel}
                 </label>
                 <input
                   ref={inputRef}
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Texto ou expressão regular..."
+                  placeholder={t.find.findPlaceholder}
                   className="flex-1 rounded border px-2.5 py-1.5 font-mono text-xs outline-none"
                   style={{
                     backgroundColor: 'var(--npp-bg)',
@@ -209,13 +211,13 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
               {mode === 'replace' && (
                 <div className="flex items-center gap-2">
                   <label className="w-20 shrink-0 text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
-                    Substituir por
+                    {t.find.replaceLabel}
                   </label>
                   <input
                     type="text"
                     value={replacement}
                     onChange={(e) => setReplacement(e.target.value)}
-                    placeholder="Novo texto..."
+                    placeholder={t.find.replacePlaceholder}
                     className="flex-1 rounded border px-2.5 py-1.5 font-mono text-xs outline-none"
                     style={{
                       backgroundColor: 'var(--npp-bg)',
@@ -230,9 +232,9 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
             {/* Option toggles */}
             <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px]">
               {[
-                { label: 'Diferenciar maiúsc./minúsc.', checked: caseSensitive, set: setCaseSensitive },
-                { label: 'Palavra inteira', checked: wholeWord, set: setWholeWord },
-                { label: 'Regex (.*)', checked: regexp, set: setRegexp },
+                { label: t.find.caseSensitive, checked: caseSensitive, set: setCaseSensitive },
+                { label: t.find.wholeWord, checked: wholeWord, set: setWholeWord },
+                { label: t.find.regexp, checked: regexp, set: setRegexp },
               ].map((opt) => (
                 <label key={opt.label} className="flex cursor-pointer items-center gap-1.5">
                   <input
@@ -257,7 +259,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
                   style={{ backgroundColor: 'var(--npp-accent)' }}
                 >
                   <Search className="h-3.5 w-3.5" />
-                  Buscar em todas as abas
+                  {t.find.searchAllTabs}
                 </button>
               ) : (
                 <>
@@ -269,7 +271,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
                     style={{ backgroundColor: 'var(--npp-accent)' }}
                   >
                     <ArrowDown className="h-3.5 w-3.5" />
-                    Próximo
+                    {t.find.next}
                   </button>
                   <button
                     type="button"
@@ -282,7 +284,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
                     }}
                   >
                     <ArrowUp className="h-3.5 w-3.5" />
-                    Anterior
+                    {t.find.prev}
                   </button>
 
                   {mode === 'replace' && (
@@ -295,7 +297,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
                         style={{ borderColor: 'var(--npp-border)' }}
                       >
                         <Replace className="h-3.5 w-3.5" />
-                        Substituir
+                        {t.find.replace}
                       </button>
                       <button
                         type="button"
@@ -304,7 +306,7 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
                         className="rounded border px-2.5 py-1.5 font-medium disabled:opacity-40"
                         style={{ borderColor: 'var(--npp-border)' }}
                       >
-                        Substituir tudo
+                        {t.find.replaceAll}
                       </button>
                     </>
                   )}
@@ -318,14 +320,14 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
                           const total = onCount(query, opts);
                           setFeedback(
                             total === 0
-                              ? 'Nenhuma ocorrência encontrada.'
-                              : `${total} ocorrência${total === 1 ? '' : 's'} neste arquivo.`
+                              ? t.find.noMatches
+                              : fmt(total === 1 ? t.find.matchCountOne : t.find.matchCountMany, { count: total })
                           );
                         }}
                         className="rounded border px-2.5 py-1.5 font-medium disabled:opacity-40"
                         style={{ borderColor: 'var(--npp-border)' }}
                       >
-                        Contar
+                        {t.find.count}
                       </button>
                       <button
                         type="button"
@@ -333,10 +335,10 @@ export const FindReplaceModal: React.FC<FindReplaceModalProps> = ({
                         onClick={() => onMarkAll(query, opts)}
                         className="flex items-center gap-1 rounded border px-2.5 py-1.5 font-medium disabled:opacity-40"
                         style={{ borderColor: 'var(--npp-border)' }}
-                        title="Adiciona marcadores nas linhas encontradas"
+                        title={t.find.markTitle}
                       >
                         <Bookmark className="h-3 w-3" />
-                        Marcar
+                        {t.find.mark}
                       </button>
                     </>
                   )}

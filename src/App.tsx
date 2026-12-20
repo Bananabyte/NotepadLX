@@ -24,6 +24,8 @@ import {
 } from './types/editor';
 import { detectLanguageFromFile, extractFunctionSymbols, getLanguageMeta } from './utils/languages';
 import { isSchemeDark } from './utils/themes';
+import { useI18n } from './i18n/I18nContext';
+import { getLocaleOption, LocaleId } from './i18n/types';
 import {
   decodeBase64,
   detectEol,
@@ -73,12 +75,12 @@ import {
   StatsModal,
 } from './components/UtilityModals';
 
-function makeNewTab(index: number, partial?: Partial<EditorTab>): EditorTab {
+function makeNewTab(index: number, partial?: Partial<EditorTab>, untitledPrefix = 'sem-titulo'): EditorTab {
   const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const content = partial?.content ?? '';
   return {
     id,
-    name: partial?.name ?? `sem-titulo-${index}.txt`,
+    name: partial?.name ?? `${untitledPrefix}-${index}.txt`,
     content,
     savedContent: partial?.savedContent ?? content,
     language: partial?.language ?? 'plaintext',
@@ -101,6 +103,7 @@ function buildSearchRegex(query: string, opts: FindOptions): RegExp | null {
 }
 
 export default function App() {
+  const { t, fmt, setLocale } = useI18n();
   const initial = useMemo(() => loadSession(), []);
   const [tabs, setTabs] = useState<EditorTab[]>(initial.tabs);
   const [activeTabId, setActiveTabId] = useState<string>(initial.activeTabId);
@@ -265,12 +268,12 @@ export default function App() {
   }, []);
 
   const handleNewTab = useCallback(() => {
-    const tab = makeNewTab(untitledCounterRef.current++);
+    const tab = makeNewTab(untitledCounterRef.current++, undefined, t.app.untitledPrefix);
     setTabs((prev) => [...prev, tab]);
     setActiveTabId(tab.id);
     setFocusedPane('primary');
-    notify(`Nova aba criada: ${tab.name}`, 'info');
-  }, [notify]);
+    notify(fmt(t.app.newTabCreated, { name: tab.name }), 'info');
+  }, [notify, t, fmt]);
 
   const handleFilesList = useCallback(
     async (fileList: FileList | File[]) => {
@@ -295,7 +298,7 @@ export default function App() {
             })
           );
         } catch {
-          notify(`Não foi possível ler "${file.name}".`, 'error');
+          notify(fmt(t.app.cannotReadFile, { name: file.name }), 'error');
         }
       }
 
@@ -308,13 +311,13 @@ export default function App() {
         });
         notify(
           created.length === 1
-            ? `Arquivo aberto: ${created[0].name}`
-            : `${created.length} arquivos abertos.`,
+            ? fmt(t.app.openedOneFile, { name: created[0].name })
+            : fmt(t.app.openedManyFiles, { count: created.length }),
           'success'
         );
       }
     },
-    [notify]
+    [notify, t, fmt]
   );
 
   const handleOpenFiles = useCallback(() => {
@@ -343,7 +346,7 @@ export default function App() {
       if (existing) {
         setActiveTabId(existing.id);
         setFocusedPane('primary');
-        notify(`Arquivo já aberto: ${existing.name}`, 'info');
+        notify(fmt(t.app.alreadyOpen, { name: existing.name }), 'info');
         return;
       }
       const fileName = remotePath.split('/').pop() || 'remoto.txt';
@@ -370,9 +373,9 @@ export default function App() {
       setTabs((prev) => [...prev, tab]);
       setActiveTabId(tab.id);
       setFocusedPane('primary');
-      notify(`Aberto via ${profile.protocol.toUpperCase()}: ${remotePath}`, 'success');
+      notify(fmt(t.app.openedRemote, { protocol: profile.protocol.toUpperCase(), path: remotePath }), 'success');
     },
-    [tabs, notify]
+    [tabs, notify, t, fmt]
   );
 
   const saveTab = useCallback(
@@ -381,10 +384,7 @@ export default function App() {
         const creds = ftpCredentialsByProfile[tab.remote.profileId];
         if (!creds) {
           setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'ftp' }));
-          notify(
-            `Reconecte ao perfil "${tab.remote.profileName}" no painel FTP/SFTP para salvar este arquivo.`,
-            'warning'
-          );
+          notify(fmt(t.app.reconnectFtp, { name: tab.remote.profileName }), 'warning');
           return;
         }
         const profile: FtpProfile = {
@@ -400,43 +400,43 @@ export default function App() {
           await ftpWrite(profile, creds, tab.remote.remotePath, tab.content);
           updateTab(tab.id, { savedContent: tab.content });
           notify(
-            `Enviado via ${tab.remote.protocol.toUpperCase()}: ${tab.remote.remotePath}`,
+            fmt(t.app.uploadedRemote, { protocol: tab.remote.protocol.toUpperCase(), path: tab.remote.remotePath }),
             'success'
           );
         } catch (err) {
-          notify(
-            err instanceof Error ? err.message : 'Erro ao enviar arquivo para o servidor.',
-            'error'
-          );
+          notify(err instanceof Error ? err.message : t.app.uploadError, 'error');
         }
         return;
       }
 
       downloadTextFile(tab.name, tab.content, tab.eol, tab.encoding);
       updateTab(tab.id, { savedContent: tab.content });
-      notify(`Arquivo salvo/baixado: ${tab.name}`, 'success');
+      notify(fmt(t.app.savedFile, { name: tab.name }), 'success');
     },
-    [ftpCredentialsByProfile, notify, updateTab]
+    [ftpCredentialsByProfile, notify, updateTab, t, fmt]
   );
 
   const handleSaveAll = useCallback(() => {
     const dirty = tabs.filter((t) => t.content !== t.savedContent);
     if (dirty.length === 0) {
-      notify('Todas as abas já estão salvas.', 'info');
+      notify(t.app.allAlreadySaved, 'info');
       return;
     }
-    dirty.forEach((t) => {
-      downloadTextFile(t.name, t.content, t.eol, t.encoding);
+    dirty.forEach((tab) => {
+      downloadTextFile(tab.name, tab.content, tab.eol, tab.encoding);
     });
-    setTabs((prev) => prev.map((t) => ({ ...t, savedContent: t.content })));
-    notify(`${dirty.length} arquivo${dirty.length === 1 ? '' : 's'} salvo${dirty.length === 1 ? '' : 's'}.`, 'success');
-  }, [tabs, notify]);
+    setTabs((prev) => prev.map((tab) => ({ ...tab, savedContent: tab.content })));
+    notify(
+      fmt(dirty.length === 1 ? t.app.savedCountOne : t.app.savedCountMany, { count: dirty.length }),
+      'success'
+    );
+  }, [tabs, notify, t, fmt]);
 
   const forceCloseTab = useCallback(
     (id: string) => {
       setTabs((prev) => {
         if (prev.length === 1) {
-          const fresh = makeNewTab(untitledCounterRef.current++);
+          const fresh = makeNewTab(untitledCounterRef.current++, undefined, t.app.untitledPrefix);
           setActiveTabId(fresh.id);
           return [fresh];
         }
@@ -452,7 +452,7 @@ export default function App() {
         return next;
       });
     },
-    [activeTabId, secondaryTabId]
+    [activeTabId, secondaryTabId, t.app.untitledPrefix]
   );
 
   const requestCloseTab = useCallback(
@@ -494,22 +494,22 @@ export default function App() {
   );
 
   const handleCloseAll = useCallback(() => {
-    const fresh = makeNewTab(untitledCounterRef.current++);
+    const fresh = makeNewTab(untitledCounterRef.current++, undefined, t.app.untitledPrefix);
     setTabs([fresh]);
     setActiveTabId(fresh.id);
     setSplitView(false);
-    notify('Todas as abas foram fechadas.', 'info');
-  }, [notify]);
+    notify(t.app.closedAllTabs, 'info');
+  }, [notify, t]);
 
   const handleDuplicateTab = useCallback(
     (id: string) => {
-      const src = tabs.find((t) => t.id === id);
+      const src = tabs.find((tab) => tab.id === id);
       if (!src) return;
       const dot = src.name.lastIndexOf('.');
       const nextName =
         dot > 0
-          ? `${src.name.slice(0, dot)}-copia${src.name.slice(dot)}`
-          : `${src.name}-copia`;
+          ? `${src.name.slice(0, dot)}-${t.app.copySuffix}${src.name.slice(dot)}`
+          : `${src.name}-${t.app.copySuffix}`;
       const copy = makeNewTab(untitledCounterRef.current++, {
         name: nextName,
         content: src.content,
@@ -521,9 +521,9 @@ export default function App() {
       });
       setTabs((prev) => [...prev, copy]);
       setActiveTabId(copy.id);
-      notify(`Aba duplicada: ${nextName}`, 'success');
+      notify(fmt(t.app.duplicatedTab, { name: nextName }), 'success');
     },
-    [tabs, notify]
+    [tabs, notify, t, fmt]
   );
 
   const handleReorderTabs = useCallback((fromId: string, toId: string) => {
@@ -593,9 +593,9 @@ export default function App() {
           const res = formatJsonText(target.content, settings.tabSize);
           if (res.ok) {
             updateTab(target.id, { content: res.value, language: 'json' });
-            if (!fromPlayback) notify('JSON formatado com sucesso.', 'success');
+            if (!fromPlayback) notify(t.app.jsonFormatted, 'success');
           } else {
-            notify(`Erro ao formatar JSON: ${res.error}`, 'error');
+            notify(fmt(t.app.jsonFormatError, { error: res.error }), 'error');
           }
           break;
         }
@@ -604,9 +604,9 @@ export default function App() {
           const res = minifyJsonText(target.content);
           if (res.ok) {
             updateTab(target.id, { content: res.value, language: 'json' });
-            if (!fromPlayback) notify('JSON minificado com sucesso.', 'success');
+            if (!fromPlayback) notify(t.app.jsonMinified, 'success');
           } else {
-            notify(`Erro ao minificar JSON: ${res.error}`, 'error');
+            notify(fmt(t.app.jsonMinifyError, { error: res.error }), 'error');
           }
           break;
         }
@@ -618,34 +618,34 @@ export default function App() {
           break;
       }
     },
-    [activeEditorRef, effectiveTab, isRecordingMacro, notify, settings.tabSize, updateTab]
+    [activeEditorRef, effectiveTab, isRecordingMacro, notify, settings.tabSize, updateTab, t, fmt]
   );
 
   const toggleMacroRecord = useCallback(() => {
     if (!isRecordingMacro) {
       setRecordingBuffer([]);
       setIsRecordingMacro(true);
-      notify('Gravação de macro iniciada. Execute ações de edição/formatação.', 'info');
+      notify(t.app.macroStarted, 'info');
     } else {
       setIsRecordingMacro(false);
       if (recordingBuffer.length > 0) {
         setSavedMacro({
-          name: `Macro (${recordingBuffer.length} ações)`,
+          name: fmt(t.app.macroName, { count: recordingBuffer.length }),
           actions: recordingBuffer,
           createdAt: Date.now(),
         });
-        notify(`Macro salva com ${recordingBuffer.length} ação(ões).`, 'success');
+        notify(fmt(t.app.macroSaved, { count: recordingBuffer.length }), 'success');
       } else {
-        notify('Nenhuma ação gravada na macro.', 'info');
+        notify(t.app.macroEmpty, 'info');
       }
     }
-  }, [isRecordingMacro, recordingBuffer, notify]);
+  }, [isRecordingMacro, recordingBuffer, notify, t, fmt]);
 
   const playMacro = useCallback(() => {
     if (!savedMacro || savedMacro.actions.length === 0) return;
     savedMacro.actions.forEach((act) => runMacroAction(act, true));
-    notify(`Macro reproduzida (${savedMacro.actions.length} ações).`, 'success');
-  }, [savedMacro, runMacroAction, notify]);
+    notify(fmt(t.app.macroPlayed, { count: savedMacro.actions.length }), 'success');
+  }, [savedMacro, runMacroAction, notify, t, fmt]);
 
   const handleToggleSetting = useCallback((key: keyof EditorSettings) => {
     setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -668,9 +668,9 @@ export default function App() {
   const handleConvertEol = useCallback(
     (eol: EolType) => {
       updateTab(effectiveTab.id, { eol });
-      notify(`Formato de quebra de linha definido para ${eol}.`, 'info');
+      notify(fmt(t.app.eolUpdated, { eol }), 'info');
     },
-    [effectiveTab.id, notify, updateTab]
+    [effectiveTab.id, notify, updateTab, t, fmt]
   );
 
   const handleOpenFind = useCallback(
@@ -687,9 +687,9 @@ export default function App() {
   const handleFind = useCallback(
     (query: string, opts: FindOptions, direction: 'next' | 'prev') => {
       const ok = activeEditorRef.current?.findMatch(query, opts, direction);
-      if (!ok) notify('Nenhuma ocorrência encontrada.', 'warning');
+      if (!ok) notify(t.app.noMatchFound, 'warning');
     },
-    [activeEditorRef, notify]
+    [activeEditorRef, notify, t]
   );
 
   const handleCountMatches = useCallback(
@@ -704,16 +704,16 @@ export default function App() {
   const handleReplaceOne = useCallback(
     (query: string, replaceWith: string, opts: FindOptions) => {
       const ok = activeEditorRef.current?.replaceCurrentMatch(query, replaceWith, opts);
-      if (!ok) notify('Nenhuma ocorrência para substituir.', 'warning');
+      if (!ok) notify(t.app.noMatchToReplace, 'warning');
     },
-    [activeEditorRef, notify]
+    [activeEditorRef, notify, t]
   );
 
   const handleReplaceAll = useCallback(
     (query: string, replaceWith: string, opts: FindOptions) => {
       const re = buildSearchRegex(query, opts);
       if (!re) {
-        notify('Expressão regular inválida.', 'error');
+        notify(t.app.invalidRegex, 'error');
         return;
       }
       let count = 0;
@@ -726,19 +726,19 @@ export default function App() {
       });
       if (count > 0) {
         updateTab(effectiveTab.id, { content: nextContent });
-        notify(`${count} substituição(ões) realizada(s).`, 'success');
+        notify(fmt(t.app.replacedCount, { count }), 'success');
       } else {
-        notify('Nenhuma ocorrência encontrada para substituir.', 'warning');
+        notify(t.app.noMatchFoundToReplace, 'warning');
       }
     },
-    [effectiveTab, notify, updateTab]
+    [effectiveTab, notify, updateTab, t, fmt]
   );
 
   const handleMarkAll = useCallback(
     (query: string, opts: FindOptions) => {
       const re = buildSearchRegex(query, opts);
       if (!re) {
-        notify('Expressão regular inválida.', 'error');
+        notify(t.app.invalidRegex, 'error');
         return;
       }
       const lines = effectiveTab.content.split(/\r?\n/);
@@ -753,19 +753,19 @@ export default function App() {
         );
         updateTab(effectiveTab.id, { bookmarks: merged });
         setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'bookmarks' }));
-        notify(`${matchedLines.length} linha(s) marcada(s).`, 'success');
+        notify(fmt(t.app.markedLinesCount, { count: matchedLines.length }), 'success');
       } else {
-        notify('Nenhuma linha correspondente encontrada.', 'warning');
+        notify(t.app.noMatchingLines, 'warning');
       }
     },
-    [effectiveTab, notify, updateTab]
+    [effectiveTab, notify, updateTab, t, fmt]
   );
 
   const handleFindInAllTabs = useCallback(
     (query: string, opts: FindOptions) => {
       const re = buildSearchRegex(query, opts);
       if (!re) {
-        notify('Expressão regular inválida.', 'error');
+        notify(t.app.invalidRegex, 'error');
         return;
       }
       const results: SearchMatch[] = [];
@@ -792,9 +792,12 @@ export default function App() {
       setLastSearchQuery(query);
       setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'search' }));
       setDialog(null);
-      notify(`${results.length} resultado(s) encontrado(s) em ${tabs.length} aba(s).`, results.length ? 'success' : 'info');
+      notify(
+        fmt(t.app.foundInTabsCount, { count: results.length, tabs: tabs.length }),
+        results.length ? 'success' : 'info'
+      );
     },
-    [tabs, notify]
+    [tabs, notify, t, fmt]
   );
 
   const handleJumpToLine = useCallback((tabId: string, line: number) => {
@@ -808,12 +811,12 @@ export default function App() {
   const handleNextBookmark = useCallback(() => {
     const bms = [...effectiveTab.bookmarks].sort((a, b) => a - b);
     if (bms.length === 0) {
-      notify('Nenhum marcador nesta aba.', 'info');
+      notify(t.app.noBookmarksInTab, 'info');
       return;
     }
     const next = bms.find((l) => l > cursorStats.line) ?? bms[0];
     activeEditorRef.current?.gotoLine(next);
-  }, [effectiveTab.bookmarks, cursorStats.line, activeEditorRef, notify]);
+  }, [effectiveTab.bookmarks, cursorStats.line, activeEditorRef, notify, t]);
 
   const handleToggleSplit = useCallback(() => {
     setSplitView((prev) => {
@@ -980,13 +983,13 @@ export default function App() {
             onSaveAll: handleSaveAll,
             onReloadTab: () => {
               updateTab(effectiveTab.id, { content: effectiveTab.savedContent });
-              notify(`"${effectiveTab.name}" restaurado para a última versão salva.`, 'info');
+              notify(fmt(t.app.restoredTab, { name: effectiveTab.name }), 'info');
             },
             onCloseTab: () => requestCloseTab(effectiveTab.id),
             onCloseAllTabs: handleCloseAll,
             onClearRecent: () => {
               setRecentNames([]);
-              notify('Lista de arquivos recentes limpa.', 'info');
+              notify(t.app.clearedRecent, 'info');
             },
             onUndo: () => activeEditorRef.current?.undo(),
             onRedo: () => activeEditorRef.current?.redo(),
@@ -1015,10 +1018,15 @@ export default function App() {
             onNextBookmark: handleNextBookmark,
             onClearBookmarks: () => {
               updateTab(effectiveTab.id, { bookmarks: [] });
-              notify('Marcadores da aba removidos.', 'info');
+              notify(t.app.clearedBookmarks, 'info');
             },
             onToggleSetting: handleToggleSetting,
             onSetTheme: handleSetTheme,
+            onSetLocale: (next: LocaleId) => {
+              setLocale(next);
+              const opt = getLocaleOption(next);
+              notify(fmt(t.app.uiLanguageChanged, { lang: opt.label }), 'info');
+            },
             onZoomIn: () => handleZoom(1),
             onZoomOut: () => handleZoom(-1),
             onZoomReset: () => handleZoom('reset'),
@@ -1026,23 +1034,25 @@ export default function App() {
             onToggleFocus: () => setFocusMode((f) => !f),
             onSetLanguage: (lang: LanguageId) => {
               updateTab(effectiveTab.id, { language: lang });
-              notify(`Linguagem alterada para ${getLanguageMeta(lang).label}.`, 'info');
+              const label = lang === 'plaintext' ? t.languages.plaintext : getLanguageMeta(lang).label;
+              notify(fmt(t.app.languageChanged, { lang: label }), 'info');
             },
             onAutoDetectLanguage: () => {
               const detected = detectLanguageFromFile(effectiveTab.name, effectiveTab.content);
               updateTab(effectiveTab.id, { language: detected });
-              notify(`Linguagem detectada: ${getLanguageMeta(detected).label}.`, 'info');
+              const label = detected === 'plaintext' ? t.languages.plaintext : getLanguageMeta(detected).label;
+              notify(fmt(t.app.languageDetected, { lang: label }), 'info');
             },
             onSetEncoding: (enc: EncodingType) => {
               updateTab(effectiveTab.id, { encoding: enc });
-              notify(`Codificação alterada para ${enc}.`, 'info');
+              notify(fmt(t.app.encodingChanged, { enc }), 'info');
             },
             onConvertEol: handleConvertEol,
             onFormatJson: () => runMacroAction('formatJson'),
             onMinifyJson: () => runMacroAction('minifyJson'),
             onBase64Encode: () => {
               activeEditorRef.current?.applyTransform(encodeBase64);
-              notify('Texto codificado em Base64.', 'success');
+              notify(t.app.base64Encoded, 'success');
             },
             onBase64Decode: () => {
               const selected = activeEditorRef.current?.getSelectedText();
@@ -1050,7 +1060,7 @@ export default function App() {
               const res = decodeBase64(input);
               if (res.ok) {
                 activeEditorRef.current?.applyTransform(() => res.value);
-                notify('Base64 decodificado com sucesso.', 'success');
+                notify(t.app.base64Decoded, 'success');
               } else {
                 notify(res.error, 'error');
               }
@@ -1077,7 +1087,7 @@ export default function App() {
                 effectiveTab.content,
                 isSchemeDark(settings.colorScheme)
               );
-              notify(`Exportado como ${effectiveTab.name}.html`, 'success');
+              notify(fmt(t.app.exportedHtml, { name: effectiveTab.name }), 'success');
             },
             onToggleMacroRecord: toggleMacroRecord,
             onPlayMacro: playMacro,
@@ -1086,10 +1096,7 @@ export default function App() {
             onDownloadDeb: () => {
               downloadDebPackage().then((res) => {
                 if (res.ok) {
-                  notify(
-                    `Pacote .deb baixado (${Math.round(res.sizeBytes / 1024)} KB · verificado).`,
-                    'success'
-                  );
+                  notify(fmt(t.app.debDownloaded, { size: Math.round(res.sizeBytes / 1024) }), 'success');
                 } else {
                   notify(res.reason, 'error');
                 }
@@ -1156,7 +1163,7 @@ export default function App() {
           }}
         >
           <X className="h-3.5 w-3.5" />
-          Sair do modo foco (F11)
+          {t.app.exitFocus}
         </button>
       )}
 
@@ -1302,7 +1309,7 @@ export default function App() {
                     setSplitView(false);
                     setFocusedPane('primary');
                   }}
-                  title="Fechar vista dividida"
+                  title={t.app.closeSplitTitle}
                   className="ml-1 flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] hover:opacity-100"
                   style={{ color: 'var(--npp-text-muted)' }}
                 >
@@ -1338,16 +1345,17 @@ export default function App() {
           useTabs={settings.useTabs}
           onSetLanguage={(lang) => {
             updateTab(effectiveTab.id, { language: lang });
-            notify(`Linguagem alterada para ${getLanguageMeta(lang).label}.`, 'info');
+            const label = lang === 'plaintext' ? t.languages.plaintext : getLanguageMeta(lang).label;
+            notify(fmt(t.app.languageChanged, { lang: label }), 'info');
           }}
           onConvertEol={handleConvertEol}
           onSetEncoding={(enc) => {
             updateTab(effectiveTab.id, { encoding: enc });
-            notify(`Codificação alterada para ${enc}.`, 'info');
+            notify(fmt(t.app.encodingChanged, { enc }), 'info');
           }}
           onChangeIndent={(useTabs, tabSize) => {
             setSettings((prev) => ({ ...prev, useTabs, tabSize }));
-            notify(`Indentação: ${useTabs ? 'Tabs' : 'Espaços'} (${tabSize}).`, 'info');
+            notify(fmt(t.app.indentChanged, { kind: useTabs ? t.status.tabs : t.status.spaces, size: tabSize }), 'info');
           }}
           onZoomReset={() => handleZoom('reset')}
           onOpenGotoLine={() => handleOpenFind('gotoLine')}
@@ -1367,9 +1375,9 @@ export default function App() {
             }}
           >
             <Upload className="h-8 w-8" style={{ color: 'var(--npp-accent)' }} />
-            <div className="text-sm font-semibold">Solte os arquivos para abrir em novas abas</div>
+            <div className="text-sm font-semibold">{t.app.dropTitle}</div>
             <div className="text-xs" style={{ color: 'var(--npp-text-muted)' }}>
-              A linguagem e quebra de linha (LF/CRLF) serão detectadas automaticamente.
+              {t.app.dropDesc}
             </div>
           </div>
         </div>
@@ -1422,7 +1430,7 @@ export default function App() {
             const lang = detectLanguageFromFile(newName, renameTarget.content);
             updateTab(renameTarget.id, { name: newName, language: lang });
             setDialog(null);
-            notify(`Aba renomeada para "${newName}".`, 'success');
+            notify(fmt(t.app.tabRenamed, { name: newName }), 'success');
           }}
           onClose={() => setDialog(null)}
         />
