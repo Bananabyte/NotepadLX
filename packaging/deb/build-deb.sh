@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PKG_NAME="notepadlx"
+PKG_VERSION="1.0.0"
+ARCH="all"
+DEB_FILE="${PKG_NAME}_${PKG_VERSION}_${ARCH}.deb"
+
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+DIST_DIR="${ROOT_DIR}/dist"
+OUT_DIR="${ROOT_DIR}/public/downloads"
+STAGE_DIR="$(mktemp -d)"
+
+cleanup() {
+  rm -rf "$STAGE_DIR"
+}
+trap cleanup EXIT
+
+echo "[1/5] Compilando aplicação web (dist/)..."
+if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
+  (cd "$ROOT_DIR" && npm run build)
+fi
+
+if [[ ! -f "${DIST_DIR}/index.html" ]]; then
+  echo "Erro: ${DIST_DIR}/index.html não encontrado." >&2
+  exit 1
+fi
+
+echo "[2/5] Preparando estrutura do pacote Debian..."
+chmod 0755 "$STAGE_DIR"
+mkdir -p "${STAGE_DIR}/DEBIAN"
+mkdir -p "${STAGE_DIR}/opt/${PKG_NAME}/web"
+mkdir -p "${STAGE_DIR}/usr/bin"
+mkdir -p "${STAGE_DIR}/usr/share/applications"
+mkdir -p "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps"
+mkdir -p "${STAGE_DIR}/usr/share/doc/${PKG_NAME}"
+
+# Copia dist/ sem incluir downloads/ recursivamente
+cp -r "${DIST_DIR}/." "${STAGE_DIR}/opt/${PKG_NAME}/web/"
+rm -rf "${STAGE_DIR}/opt/${PKG_NAME}/web/downloads"
+
+install -m 0755 "${ROOT_DIR}/packaging/deb/notepadlx-launcher.py" "${STAGE_DIR}/usr/bin/${PKG_NAME}"
+install -m 0644 "${ROOT_DIR}/packaging/deb/notepadlx.desktop" "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
+install -m 0644 "${ROOT_DIR}/packaging/deb/notepadlx.svg" "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg"
+
+cat > "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/copyright" <<'EOF'
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: NotepadLX
+Source: local
+
+Files: *
+Copyright: 2026 NotepadLX
+License: Apache-2.0
+EOF
+
+INSTALLED_KB="$(du -sk "${STAGE_DIR}/opt" "${STAGE_DIR}/usr" | awk '{sum+=$1} END {print sum}')"
+
+cat > "${STAGE_DIR}/DEBIAN/control" <<EOF
+Package: ${PKG_NAME}
+Version: ${PKG_VERSION}
+Section: editors
+Priority: optional
+Architecture: ${ARCH}
+Installed-Size: ${INSTALLED_KB}
+Depends: python3 (>= 3.8), xdg-utils
+Recommends: chromium | chromium-browser | google-chrome-stable | brave-browser
+Maintainer: NotepadLX <contato@notepadlx.local>
+Description: Editor de código e texto inspirado no Notepad++ para Linux
+ Editor leve com abas múltiplas, destaque de sintaxe para 18 linguagens,
+ visualização de espaços e quebras de linha (LF/CRLF/CR), busca e
+ substituição com regex em todas as abas, vista dividida, comparação
+ lado a lado (Diff), lista de funções, marcadores, mapa do documento e macros.
+EOF
+
+cat > "${STAGE_DIR}/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+fi
+exit 0
+EOF
+chmod 0755 "${STAGE_DIR}/DEBIAN/postinst"
+
+cat > "${STAGE_DIR}/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+fi
+exit 0
+EOF
+chmod 0755 "${STAGE_DIR}/DEBIAN/postrm"
+
+# Garante permissões padrão Debian
+find "${STAGE_DIR}/opt/${PKG_NAME}/web" -type d -exec chmod 0755 {} +
+find "${STAGE_DIR}/opt/${PKG_NAME}/web" -type f -exec chmod 0644 {} +
+
+echo "[3/5] Gerando ${DEB_FILE}..."
+mkdir -p "$OUT_DIR"
+dpkg-deb --build --root-owner-group "$STAGE_DIR" "${OUT_DIR}/${DEB_FILE}"
+
+echo "[4/5] Validando pacote..."
+dpkg-deb --info "${OUT_DIR}/${DEB_FILE}"
+echo "[5/5] Pronto! Arquivo gerado em: ${OUT_DIR}/${DEB_FILE}"
+ls -lh "${OUT_DIR}/${DEB_FILE}"

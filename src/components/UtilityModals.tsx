@@ -270,7 +270,7 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
           <span className="font-mono text-base font-bold">LX</span>
         </div>
         <div>
-          <div className="text-sm font-semibold">NotepadLX</div>
+          <div className="text-sm font-semibold">NotepadLX 1.0.0</div>
           <div className="text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
             Editor de código inspirado no Notepad++ para Linux
           </div>
@@ -278,26 +278,42 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
       </div>
 
       <p style={{ color: 'var(--npp-text-muted)' }}>
-        Projetado para oferecer a mesma agilidade do Notepad++ em ambientes Linux (Ubuntu, Debian, Fedora, Arch e derivados), com abas persistentes, conversão direta LF/CRLF, comparação de arquivos, lista de funções e suporte a macros.
+        Projetado para oferecer a mesma agilidade do Notepad++ em ambientes Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch e derivados), com abas persistentes, conversão direta LF/CRLF, comparação de arquivos, lista de funções e suporte a macros.
       </p>
 
       <div
-        className="space-y-1.5 rounded border p-3"
+        className="space-y-2 rounded border p-3"
         style={{
           backgroundColor: 'var(--npp-surface)',
           borderColor: 'var(--npp-border-subtle)',
         }}
       >
-        <div className="font-semibold">Usar como aplicativo desktop no Linux</div>
-        <ol className="list-decimal space-y-1 pl-4 text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
-          <li>Abra esta página no Chromium, Google Chrome, Brave ou Edge.</li>
-          <li>Clique no ícone de instalação na barra de endereços (ou menu &gt; Salvar e compartilhar &gt; Instalar página como app).</li>
-          <li>O NotepadLX aparecerá no menu de aplicativos do GNOME/KDE em janela própria.</li>
-        </ol>
+        <div className="font-semibold">Instalar pacote .deb (Debian / Ubuntu)</div>
+        <a
+          href="/downloads/notepadlx_1.0.0_all.deb"
+          download="notepadlx_1.0.0_all.deb"
+          className="inline-flex items-center gap-2 rounded px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90"
+          style={{ backgroundColor: 'var(--npp-accent)' }}
+        >
+          Baixar notepadlx_1.0.0_all.deb
+        </a>
+        <div
+          className="rounded border px-2.5 py-1.5 font-mono text-[11px] select-text"
+          style={{
+            backgroundColor: 'var(--npp-bg)',
+            borderColor: 'var(--npp-border)',
+          }}
+        >
+          sudo apt install ./notepadlx_1.0.0_all.deb
+        </div>
+        <p className="text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
+          Após instalar, abra pelo menu de aplicativos ou execute{' '}
+          <span className="font-mono">notepadlx arquivo.sh</span> no terminal.
+        </p>
       </div>
 
       <p className="text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
-        Todas as suas abas e configurações ficam salvas localmente no navegador. Nenhum texto é enviado para servidores externos.
+        Todas as suas abas e configurações ficam salvas localmente. Nenhum texto é enviado para servidores externos.
       </p>
     </div>
   </ModalShell>

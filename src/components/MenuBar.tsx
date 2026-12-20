@@ -286,6 +286,18 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       label: 'Ajuda',
       items: [
         { label: 'Atalhos de teclado...', onClick: actions.onOpenShortcuts },
+        {
+          label: 'Baixar pacote .deb (Linux)',
+          onClick: () => {
+            const link = document.createElement('a');
+            link.href = '/downloads/notepadlx_1.0.0_all.deb';
+            link.download = 'notepadlx_1.0.0_all.deb';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+          },
+        },
+        { separator: true },
         { label: 'Sobre e instalação no Linux...', onClick: actions.onOpenAbout },
       ],
     },

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=NotepadLX
+GenericName=Editor de Código e Texto
+GenericName[en]=Code & Text Editor
+Comment=Editor de código e texto com abas, destaque de sintaxe, diff e suporte LF/CRLF inspirado no Notepad++
+Comment[en]=Tabbed code and text editor with syntax highlighting, diff, macros, and LF/CRLF conversion
+Exec=/usr/bin/notepadlx %F
+Icon=notepadlx
+Terminal=false
+Categories=Utility;TextEditor;Development;IDE;
+Keywords=notepad;editor;codigo;texto;shell;bash;json;sql;markdown;diff;
+MimeType=text/plain;text/markdown;text/html;text/css;text/xml;text/x-python;text/x-shellscript;text/x-c;text/x-c++;application/json;application/xml;application/javascript;application/sql;application/x-yaml;
+StartupNotify=true
+StartupWMClass=notepadlx

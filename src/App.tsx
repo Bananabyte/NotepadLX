@@ -134,6 +134,34 @@ export default function App() {
   const untitledCounterRef = useRef(1);
   const toastIdRef = useRef(1);
 
+  // When launched via the installed Linux .deb with file arguments, open them automatically
+  useEffect(() => {
+    const win = window as Window & {
+      __NOTEPADLX_INITIAL_FILES__?: Array<{ name: string; path?: string; content: string }>;
+    };
+    const injected = win.__NOTEPADLX_INITIAL_FILES__;
+    if (!Array.isArray(injected) || injected.length === 0) return;
+    delete win.__NOTEPADLX_INITIAL_FILES__;
+
+    const opened = injected.map((f) => {
+      const eol = detectEol(f.content);
+      const lf = normalizeToLf(f.content);
+      const language = detectLanguageFromFile(f.name, lf);
+      return makeNewTab(untitledCounterRef.current++, {
+        name: f.name,
+        filePath: f.path,
+        content: lf,
+        savedContent: lf,
+        language,
+        eol,
+        encoding: 'UTF-8',
+      });
+    });
+
+    setTabs((prev) => [...prev, ...opened]);
+    setActiveTabId(opened[opened.length - 1].id);
+  }, []);
+
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? tabs[0],
     [tabs, activeTabId]
