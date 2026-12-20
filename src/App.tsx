@@ -1,0 +1,1305 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Columns2, Upload, X } from 'lucide-react';
+import {
+  ColorSchemeId,
+  CursorStats,
+  DialogMode,
+  EditorSettings,
+  EditorTab,
+  EncodingType,
+  EolType,
+  LanguageId,
+  MacroActionType,
+  RecordedMacro,
+  SearchMatch,
+  SidebarTab,
+  ToastMessage,
+} from './types/editor';
+import { detectLanguageFromFile, extractFunctionSymbols, getLanguageMeta } from './utils/languages';
+import { isSchemeDark } from './utils/themes';
+import {
+  decodeBase64,
+  detectEol,
+  downloadTextFile,
+  encodeBase64,
+  exportAsHtmlFile,
+  formatJsonText,
+  joinLines,
+  minifyJsonText,
+  normalizeToLf,
+  removeDuplicateLines,
+  removeEmptyLines,
+  sortLines,
+  spacesToTabs,
+  tabsToSpaces,
+  toTitleCase,
+  trimTrailingSpaces,
+} from './utils/textTransforms';
+import {
+  loadSession,
+  saveMacro,
+  saveRecentNames,
+  saveSettings,
+  saveTabs,
+} from './utils/storage';
+import { MenuBar } from './components/MenuBar';
+import { Toolbar } from './components/Toolbar';
+import { TabBar } from './components/TabBar';
+import { Sidebar } from './components/Sidebar';
+import { CodeEditorPane, EditorPaneHandle } from './components/CodeEditorPane';
+import { DocumentMap } from './components/DocumentMap';
+import { FindOptions, FindReplaceModal } from './components/FindReplaceModal';
+import { DiffView } from './components/DiffView';
+import { StatusBar } from './components/StatusBar';
+import {
+  AboutModal,
+  ConfirmCloseModal,
+  HashUuidModal,
+  RenameTabModal,
+  ShortcutsModal,
+  StatsModal,
+} from './components/UtilityModals';
+
+function makeNewTab(index: number, partial?: Partial<EditorTab>): EditorTab {
+  const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const content = partial?.content ?? '';
+  return {
+    id,
+    name: partial?.name ?? `sem-titulo-${index}.txt`,
+    content,
+    savedContent: partial?.savedContent ?? content,
+    language: partial?.language ?? 'plaintext',
+    eol: partial?.eol ?? 'LF',
+    encoding: partial?.encoding ?? 'UTF-8',
+    bookmarks: partial?.bookmarks ?? [],
+    lastModified: Date.now(),
+  };
+}
+
+function buildSearchRegex(query: string, opts: FindOptions): RegExp | null {
+  try {
+    const flags = opts.caseSensitive ? 'g' : 'gi';
+    const body = opts.regexp ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const wrapped = opts.wholeWord ? `\\b(?:${body})\\b` : body;
+    return new RegExp(wrapped, flags);
+  } catch {
+    return null;
+  }
+}
+
+export default function App() {
+  const initial = useMemo(() => loadSession(), []);
+  const [tabs, setTabs] = useState<EditorTab[]>(initial.tabs);
+  const [activeTabId, setActiveTabId] = useState<string>(initial.activeTabId);
+  const [splitView, setSplitView] = useState(false);
+  const [secondaryTabId, setSecondaryTabId] = useState<string | null>(null);
+  const [focusedPane, setFocusedPane] = useState<'primary' | 'secondary'>('primary');
+  const [settings, setSettings] = useState<EditorSettings>(initial.settings);
+  const [focusMode, setFocusMode] = useState(false);
+
+  const [dialog, setDialog] = useState<DialogMode>(null);
+  const [dialogTabId, setDialogTabId] = useState<string | null>(null);
+  const [findInitialQuery, setFindInitialQuery] = useState('');
+  const [searchMatches, setSearchMatches] = useState<SearchMatch[]>([]);
+  const [lastSearchQuery, setLastSearchQuery] = useState('');
+
+  const [isRecordingMacro, setIsRecordingMacro] = useState(false);
+  const [recordingBuffer, setRecordingBuffer] = useState<MacroActionType[]>([]);
+  const [savedMacro, setSavedMacro] = useState<RecordedMacro | null>(initial.savedMacro);
+  const [recentNames, setRecentNames] = useState<string[]>(initial.recentNames);
+
+  const [cursorStats, setCursorStats] = useState<CursorStats>({
+    line: 1,
+    column: 1,
+    selectionLength: 0,
+    selectedLines: 0,
+    totalLines: 1,
+    totalChars: 0,
+    totalWords: 0,
+    overwriteMode: false,
+  });
+
+  const [scrollState, setScrollState] = useState({ fraction: 0, viewportFraction: 0.3 });
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const primaryEditorRef = useRef<EditorPaneHandle>(null);
+  const secondaryEditorRef = useRef<EditorPaneHandle>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const untitledCounterRef = useRef(1);
+  const toastIdRef = useRef(1);
+
+  const activeTab = useMemo(
+    () => tabs.find((t) => t.id === activeTabId) ?? tabs[0],
+    [tabs, activeTabId]
+  );
+
+  const secondaryTab = useMemo(() => {
+    if (!splitView) return null;
+    const found = tabs.find((t) => t.id === secondaryTabId);
+    if (found) return found;
+    return tabs.find((t) => t.id !== activeTab.id) ?? activeTab;
+  }, [splitView, secondaryTabId, tabs, activeTab]);
+
+  const activeEditorRef = focusedPane === 'secondary' && splitView ? secondaryEditorRef : primaryEditorRef;
+  const effectiveTab = focusedPane === 'secondary' && secondaryTab ? secondaryTab : activeTab;
+
+  const functions = useMemo(
+    () => extractFunctionSymbols(activeTab.content, activeTab.language),
+    [activeTab.content, activeTab.language]
+  );
+
+  const dirtyCount = useMemo(
+    () => tabs.filter((t) => t.content !== t.savedContent).length,
+    [tabs]
+  );
+
+  const notify = useCallback(
+    (text: string, tone: ToastMessage['tone'] = 'info') => {
+      const id = toastIdRef.current++;
+      setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 2600);
+    },
+    []
+  );
+
+  // Sync dark/light class on <html>
+  useEffect(() => {
+    const dark = isSchemeDark(settings.colorScheme);
+    document.documentElement.classList.toggle('dark', dark);
+  }, [settings.colorScheme]);
+
+  // Persist session to localStorage (debounced)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveTabs(tabs, activeTabId);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [tabs, activeTabId]);
+
+  useEffect(() => {
+    saveSettings(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    saveMacro(savedMacro);
+  }, [savedMacro]);
+
+  useEffect(() => {
+    saveRecentNames(recentNames);
+  }, [recentNames]);
+
+  const updateTab = useCallback((id: string, patch: Partial<EditorTab>) => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, ...patch, lastModified: Date.now() } : t))
+    );
+  }, []);
+
+  const handleChangeContent = useCallback((tabId: string, content: string) => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === tabId ? { ...t, content, lastModified: Date.now() } : t))
+    );
+  }, []);
+
+  const handleToggleBookmarkLine = useCallback((tabId: string, line: number) => {
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id !== tabId) return t;
+        const exists = t.bookmarks.includes(line);
+        const next = exists
+          ? t.bookmarks.filter((l) => l !== line)
+          : [...t.bookmarks, line].sort((a, b) => a - b);
+        return { ...t, bookmarks: next };
+      })
+    );
+  }, []);
+
+  const handleNewTab = useCallback(() => {
+    const tab = makeNewTab(untitledCounterRef.current++);
+    setTabs((prev) => [...prev, tab]);
+    setActiveTabId(tab.id);
+    setFocusedPane('primary');
+    notify(`Nova aba criada: ${tab.name}`, 'info');
+  }, [notify]);
+
+  const handleFilesList = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      const created: EditorTab[] = [];
+      for (const file of files) {
+        try {
+          const raw = await file.text();
+          const eol = detectEol(raw);
+          const lf = normalizeToLf(raw);
+          const lang = detectLanguageFromFile(file.name, lf);
+          created.push(
+            makeNewTab(untitledCounterRef.current++, {
+              name: file.name,
+              content: lf,
+              savedContent: lf,
+              language: lang,
+              eol,
+              encoding: 'UTF-8',
+            })
+          );
+        } catch {
+          notify(`Não foi possível ler "${file.name}".`, 'error');
+        }
+      }
+
+      if (created.length > 0) {
+        setTabs((prev) => [...prev, ...created]);
+        setActiveTabId(created[created.length - 1].id);
+        setRecentNames((prev) => {
+          const names = [...created.map((c) => c.name), ...prev];
+          return Array.from(new Set(names)).slice(0, 12);
+        });
+        notify(
+          created.length === 1
+            ? `Arquivo aberto: ${created[0].name}`
+            : `${created.length} arquivos abertos.`,
+          'success'
+        );
+      }
+    },
+    [notify]
+  );
+
+  const handleOpenFiles = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
+  const saveTab = useCallback(
+    (tab: EditorTab) => {
+      downloadTextFile(tab.name, tab.content, tab.eol, tab.encoding);
+      updateTab(tab.id, { savedContent: tab.content });
+      notify(`Arquivo salvo/baixado: ${tab.name}`, 'success');
+    },
+    [notify, updateTab]
+  );
+
+  const handleSaveAll = useCallback(() => {
+    const dirty = tabs.filter((t) => t.content !== t.savedContent);
+    if (dirty.length === 0) {
+      notify('Todas as abas já estão salvas.', 'info');
+      return;
+    }
+    dirty.forEach((t) => {
+      downloadTextFile(t.name, t.content, t.eol, t.encoding);
+    });
+    setTabs((prev) => prev.map((t) => ({ ...t, savedContent: t.content })));
+    notify(`${dirty.length} arquivo${dirty.length === 1 ? '' : 's'} salvo${dirty.length === 1 ? '' : 's'}.`, 'success');
+  }, [tabs, notify]);
+
+  const forceCloseTab = useCallback(
+    (id: string) => {
+      setTabs((prev) => {
+        if (prev.length === 1) {
+          const fresh = makeNewTab(untitledCounterRef.current++);
+          setActiveTabId(fresh.id);
+          return [fresh];
+        }
+        const idx = prev.findIndex((t) => t.id === id);
+        const next = prev.filter((t) => t.id !== id);
+        if (activeTabId === id) {
+          const nextTab = next[Math.min(idx, next.length - 1)];
+          setActiveTabId(nextTab.id);
+        }
+        if (secondaryTabId === id) {
+          setSecondaryTabId(next[0]?.id ?? null);
+        }
+        return next;
+      });
+    },
+    [activeTabId, secondaryTabId]
+  );
+
+  const requestCloseTab = useCallback(
+    (id: string) => {
+      const target = tabs.find((t) => t.id === id);
+      if (!target) return;
+      if (target.content !== target.savedContent) {
+        setDialogTabId(id);
+        setDialog('confirmClose');
+      } else {
+        forceCloseTab(id);
+      }
+    },
+    [tabs, forceCloseTab]
+  );
+
+  const handleCloseOthers = useCallback(
+    (keepId: string) => {
+      setTabs((prev) => prev.filter((t) => t.id === keepId));
+      setActiveTabId(keepId);
+      setSplitView(false);
+    },
+    []
+  );
+
+  const handleCloseRight = useCallback(
+    (id: string) => {
+      setTabs((prev) => {
+        const idx = prev.findIndex((t) => t.id === id);
+        if (idx === -1) return prev;
+        const next = prev.slice(0, idx + 1);
+        if (!next.some((t) => t.id === activeTabId)) {
+          setActiveTabId(next[next.length - 1].id);
+        }
+        return next;
+      });
+    },
+    [activeTabId]
+  );
+
+  const handleCloseAll = useCallback(() => {
+    const fresh = makeNewTab(untitledCounterRef.current++);
+    setTabs([fresh]);
+    setActiveTabId(fresh.id);
+    setSplitView(false);
+    notify('Todas as abas foram fechadas.', 'info');
+  }, [notify]);
+
+  const handleDuplicateTab = useCallback(
+    (id: string) => {
+      const src = tabs.find((t) => t.id === id);
+      if (!src) return;
+      const dot = src.name.lastIndexOf('.');
+      const nextName =
+        dot > 0
+          ? `${src.name.slice(0, dot)}-copia${src.name.slice(dot)}`
+          : `${src.name}-copia`;
+      const copy = makeNewTab(untitledCounterRef.current++, {
+        name: nextName,
+        content: src.content,
+        savedContent: src.content,
+        language: src.language,
+        eol: src.eol,
+        encoding: src.encoding,
+        bookmarks: [...src.bookmarks],
+      });
+      setTabs((prev) => [...prev, copy]);
+      setActiveTabId(copy.id);
+      notify(`Aba duplicada: ${nextName}`, 'success');
+    },
+    [tabs, notify]
+  );
+
+  const handleReorderTabs = useCallback((fromId: string, toId: string) => {
+    setTabs((prev) => {
+      const fromIdx = prev.findIndex((t) => t.id === fromId);
+      const toIdx = prev.findIndex((t) => t.id === toId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  }, []);
+
+  // Macro-aware text transform runner
+  const runMacroAction = useCallback(
+    (action: MacroActionType, fromPlayback = false) => {
+      if (!fromPlayback && isRecordingMacro) {
+        setRecordingBuffer((prev) => [...prev, action]);
+      }
+      const editor = activeEditorRef.current;
+      switch (action) {
+        case 'trimTrailing':
+          editor?.applyTransform(trimTrailingSpaces);
+          break;
+        case 'removeEmptyLines':
+          editor?.applyTransform(removeEmptyLines);
+          break;
+        case 'removeDuplicateLines':
+          editor?.applyTransform(removeDuplicateLines);
+          break;
+        case 'sortAsc':
+          editor?.applyTransform((t) => sortLines(t, 'asc'));
+          break;
+        case 'sortDesc':
+          editor?.applyTransform((t) => sortLines(t, 'desc'));
+          break;
+        case 'toUpper':
+          editor?.applyTransform((t) => t.toUpperCase());
+          break;
+        case 'toLower':
+          editor?.applyTransform((t) => t.toLowerCase());
+          break;
+        case 'toTitle':
+          editor?.applyTransform(toTitleCase);
+          break;
+        case 'tabsToSpaces':
+          editor?.applyTransform((t) => tabsToSpaces(t, settings.tabSize));
+          break;
+        case 'spacesToTabs':
+          editor?.applyTransform((t) => spacesToTabs(t, settings.tabSize));
+          break;
+        case 'joinLines':
+          editor?.applyTransform(joinLines);
+          break;
+        case 'duplicateLine':
+          editor?.duplicateLine();
+          break;
+        case 'deleteLine':
+          editor?.deleteLine();
+          break;
+        case 'toggleComment':
+          editor?.toggleComment();
+          break;
+        case 'formatJson': {
+          const target = effectiveTab;
+          const res = formatJsonText(target.content, settings.tabSize);
+          if (res.ok) {
+            updateTab(target.id, { content: res.value, language: 'json' });
+            if (!fromPlayback) notify('JSON formatado com sucesso.', 'success');
+          } else {
+            notify(`Erro ao formatar JSON: ${res.error}`, 'error');
+          }
+          break;
+        }
+        case 'minifyJson': {
+          const target = effectiveTab;
+          const res = minifyJsonText(target.content);
+          if (res.ok) {
+            updateTab(target.id, { content: res.value, language: 'json' });
+            if (!fromPlayback) notify('JSON minificado com sucesso.', 'success');
+          } else {
+            notify(`Erro ao minificar JSON: ${res.error}`, 'error');
+          }
+          break;
+        }
+        case 'convertEolLF':
+          updateTab(effectiveTab.id, { eol: 'LF' });
+          break;
+        case 'convertEolCRLF':
+          updateTab(effectiveTab.id, { eol: 'CRLF' });
+          break;
+      }
+    },
+    [activeEditorRef, effectiveTab, isRecordingMacro, notify, settings.tabSize, updateTab]
+  );
+
+  const toggleMacroRecord = useCallback(() => {
+    if (!isRecordingMacro) {
+      setRecordingBuffer([]);
+      setIsRecordingMacro(true);
+      notify('Gravação de macro iniciada. Execute ações de edição/formatação.', 'info');
+    } else {
+      setIsRecordingMacro(false);
+      if (recordingBuffer.length > 0) {
+        setSavedMacro({
+          name: `Macro (${recordingBuffer.length} ações)`,
+          actions: recordingBuffer,
+          createdAt: Date.now(),
+        });
+        notify(`Macro salva com ${recordingBuffer.length} ação(ões).`, 'success');
+      } else {
+        notify('Nenhuma ação gravada na macro.', 'info');
+      }
+    }
+  }, [isRecordingMacro, recordingBuffer, notify]);
+
+  const playMacro = useCallback(() => {
+    if (!savedMacro || savedMacro.actions.length === 0) return;
+    savedMacro.actions.forEach((act) => runMacroAction(act, true));
+    notify(`Macro reproduzida (${savedMacro.actions.length} ações).`, 'success');
+  }, [savedMacro, runMacroAction, notify]);
+
+  const handleToggleSetting = useCallback((key: keyof EditorSettings) => {
+    setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const handleSetTheme = useCallback(
+    (colorScheme: ColorSchemeId) => {
+      setSettings((prev) => ({ ...prev, colorScheme }));
+    },
+    []
+  );
+
+  const handleQuickToggleTheme = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      colorScheme: isSchemeDark(prev.colorScheme) ? 'npp-light' : 'adwaita-dark',
+    }));
+  }, []);
+
+  const handleConvertEol = useCallback(
+    (eol: EolType) => {
+      updateTab(effectiveTab.id, { eol });
+      notify(`Formato de quebra de linha definido para ${eol}.`, 'info');
+    },
+    [effectiveTab.id, notify, updateTab]
+  );
+
+  const handleOpenFind = useCallback(
+    (mode: 'find' | 'replace' | 'findInFiles' | 'gotoLine') => {
+      if (mode !== 'gotoLine') {
+        const sel = activeEditorRef.current?.getSelectedText() ?? '';
+        if (sel && !sel.includes('\n')) setFindInitialQuery(sel);
+      }
+      setDialog(mode);
+    },
+    [activeEditorRef]
+  );
+
+  const handleFind = useCallback(
+    (query: string, opts: FindOptions, direction: 'next' | 'prev') => {
+      const ok = activeEditorRef.current?.findMatch(query, opts, direction);
+      if (!ok) notify('Nenhuma ocorrência encontrada.', 'warning');
+    },
+    [activeEditorRef, notify]
+  );
+
+  const handleCountMatches = useCallback(
+    (query: string, opts: FindOptions): number => {
+      const re = buildSearchRegex(query, opts);
+      if (!re) return 0;
+      return (effectiveTab.content.match(re) || []).length;
+    },
+    [effectiveTab.content]
+  );
+
+  const handleReplaceOne = useCallback(
+    (query: string, replaceWith: string, opts: FindOptions) => {
+      const ok = activeEditorRef.current?.replaceCurrentMatch(query, replaceWith, opts);
+      if (!ok) notify('Nenhuma ocorrência para substituir.', 'warning');
+    },
+    [activeEditorRef, notify]
+  );
+
+  const handleReplaceAll = useCallback(
+    (query: string, replaceWith: string, opts: FindOptions) => {
+      const re = buildSearchRegex(query, opts);
+      if (!re) {
+        notify('Expressão regular inválida.', 'error');
+        return;
+      }
+      let count = 0;
+      const nextContent = effectiveTab.content.replace(re, (...args) => {
+        count++;
+        if (opts.regexp) {
+          return args[0].replace(new RegExp(query, opts.caseSensitive ? '' : 'i'), replaceWith);
+        }
+        return replaceWith;
+      });
+      if (count > 0) {
+        updateTab(effectiveTab.id, { content: nextContent });
+        notify(`${count} substituição(ões) realizada(s).`, 'success');
+      } else {
+        notify('Nenhuma ocorrência encontrada para substituir.', 'warning');
+      }
+    },
+    [effectiveTab, notify, updateTab]
+  );
+
+  const handleMarkAll = useCallback(
+    (query: string, opts: FindOptions) => {
+      const re = buildSearchRegex(query, opts);
+      if (!re) {
+        notify('Expressão regular inválida.', 'error');
+        return;
+      }
+      const lines = effectiveTab.content.split(/\r?\n/);
+      const matchedLines: number[] = [];
+      lines.forEach((line, idx) => {
+        re.lastIndex = 0;
+        if (re.test(line)) matchedLines.push(idx + 1);
+      });
+      if (matchedLines.length > 0) {
+        const merged = Array.from(new Set([...effectiveTab.bookmarks, ...matchedLines])).sort(
+          (a, b) => a - b
+        );
+        updateTab(effectiveTab.id, { bookmarks: merged });
+        setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'bookmarks' }));
+        notify(`${matchedLines.length} linha(s) marcada(s).`, 'success');
+      } else {
+        notify('Nenhuma linha correspondente encontrada.', 'warning');
+      }
+    },
+    [effectiveTab, notify, updateTab]
+  );
+
+  const handleFindInAllTabs = useCallback(
+    (query: string, opts: FindOptions) => {
+      const re = buildSearchRegex(query, opts);
+      if (!re) {
+        notify('Expressão regular inválida.', 'error');
+        return;
+      }
+      const results: SearchMatch[] = [];
+      for (const tab of tabs) {
+        const lines = tab.content.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          re.lastIndex = 0;
+          const m = re.exec(lines[i]);
+          if (m) {
+            results.push({
+              tabId: tab.id,
+              tabName: tab.name,
+              line: i + 1,
+              column: m.index + 1,
+              preview: lines[i].trim().slice(0, 90),
+              matchText: m[0],
+            });
+            if (results.length >= 300) break;
+          }
+        }
+        if (results.length >= 300) break;
+      }
+      setSearchMatches(results);
+      setLastSearchQuery(query);
+      setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'search' }));
+      setDialog(null);
+      notify(`${results.length} resultado(s) encontrado(s) em ${tabs.length} aba(s).`, results.length ? 'success' : 'info');
+    },
+    [tabs, notify]
+  );
+
+  const handleJumpToLine = useCallback((tabId: string, line: number) => {
+    setActiveTabId(tabId);
+    setFocusedPane('primary');
+    setTimeout(() => {
+      primaryEditorRef.current?.gotoLine(line);
+    }, 30);
+  }, []);
+
+  const handleNextBookmark = useCallback(() => {
+    const bms = [...effectiveTab.bookmarks].sort((a, b) => a - b);
+    if (bms.length === 0) {
+      notify('Nenhum marcador nesta aba.', 'info');
+      return;
+    }
+    const next = bms.find((l) => l > cursorStats.line) ?? bms[0];
+    activeEditorRef.current?.gotoLine(next);
+  }, [effectiveTab.bookmarks, cursorStats.line, activeEditorRef, notify]);
+
+  const handleToggleSplit = useCallback(() => {
+    setSplitView((prev) => {
+      const next = !prev;
+      if (next && !secondaryTabId) {
+        const other = tabs.find((t) => t.id !== activeTabId);
+        setSecondaryTabId(other ? other.id : activeTabId);
+      }
+      if (!next) setFocusedPane('primary');
+      return next;
+    });
+  }, [secondaryTabId, tabs, activeTabId]);
+
+  const handleZoom = useCallback((delta: number | 'reset') => {
+    setSettings((prev) => {
+      if (delta === 'reset') return { ...prev, fontSize: 13.5 };
+      return { ...prev, fontSize: Math.max(9, Math.min(28, +(prev.fontSize + delta).toFixed(1))) };
+    });
+  }, []);
+
+  // Global keyboard shortcuts matching Notepad++ on Linux
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (e.key === 'F11') {
+        e.preventDefault();
+        setFocusMode((f) => !f);
+        return;
+      }
+      if (e.key === 'F2' && mod) {
+        e.preventDefault();
+        handleToggleBookmarkLine(effectiveTab.id, cursorStats.line);
+        return;
+      }
+      if (e.key === 'F2' && !mod) {
+        e.preventDefault();
+        handleNextBookmark();
+        return;
+      }
+      if (!mod) return;
+
+      if (key === 'n') {
+        e.preventDefault();
+        handleNewTab();
+      } else if (key === 'o') {
+        e.preventDefault();
+        handleOpenFiles();
+      } else if (key === 's' && e.shiftKey) {
+        e.preventDefault();
+        handleSaveAll();
+      } else if (key === 's') {
+        e.preventDefault();
+        saveTab(effectiveTab);
+      } else if (key === 'w') {
+        e.preventDefault();
+        requestCloseTab(effectiveTab.id);
+      } else if (key === 'f' && e.shiftKey) {
+        e.preventDefault();
+        handleOpenFind('findInFiles');
+      } else if (key === 'f') {
+        e.preventDefault();
+        handleOpenFind('find');
+      } else if (key === 'h') {
+        e.preventDefault();
+        handleOpenFind('replace');
+      } else if (key === 'g') {
+        e.preventDefault();
+        handleOpenFind('gotoLine');
+      } else if (key === '\\') {
+        e.preventDefault();
+        handleToggleSplit();
+      } else if (key === '=' || key === '+') {
+        e.preventDefault();
+        handleZoom(1);
+      } else if (key === '-') {
+        e.preventDefault();
+        handleZoom(-1);
+      } else if (key === '0') {
+        e.preventDefault();
+        handleZoom('reset');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    effectiveTab,
+    cursorStats.line,
+    handleNewTab,
+    handleOpenFiles,
+    handleSaveAll,
+    saveTab,
+    requestCloseTab,
+    handleOpenFind,
+    handleToggleSplit,
+    handleZoom,
+    handleToggleBookmarkLine,
+    handleNextBookmark,
+  ]);
+
+  // Drag & drop local files anywhere onto the app window
+  const handleDragOver = (e: React.DragEvent) => {
+    if (Array.from(e.dataTransfer.types).includes('Files')) {
+      e.preventDefault();
+      if (!isDraggingFile) setIsDraggingFile(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (e.currentTarget === e.target) setIsDraggingFile(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      e.preventDefault();
+      setIsDraggingFile(false);
+      handleFilesList(e.dataTransfer.files);
+    }
+  };
+
+  const renameTarget = dialogTabId ? tabs.find((t) => t.id === dialogTabId) : activeTab;
+
+  return (
+    <div
+      className="relative flex h-screen w-screen flex-col overflow-hidden"
+      style={{ backgroundColor: 'var(--npp-chrome)', color: 'var(--npp-text)' }}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {/* Hidden local file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) handleFilesList(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Top menu bar (hidden in focus mode) */}
+      {!focusMode && (
+        <MenuBar
+          settings={settings}
+          activeLanguage={effectiveTab.language}
+          activeEncoding={effectiveTab.encoding}
+          activeEol={effectiveTab.eol}
+          splitView={splitView}
+          focusMode={focusMode}
+          isRecordingMacro={isRecordingMacro}
+          hasMacro={Boolean(savedMacro)}
+          hasRecent={recentNames.length > 0}
+          actions={{
+            onNewTab: handleNewTab,
+            onOpenFiles: handleOpenFiles,
+            onSave: () => saveTab(effectiveTab),
+            onSaveAs: () => {
+              setDialogTabId(effectiveTab.id);
+              setDialog('renameTab');
+            },
+            onSaveAll: handleSaveAll,
+            onReloadTab: () => {
+              updateTab(effectiveTab.id, { content: effectiveTab.savedContent });
+              notify(`"${effectiveTab.name}" restaurado para a última versão salva.`, 'info');
+            },
+            onCloseTab: () => requestCloseTab(effectiveTab.id),
+            onCloseAllTabs: handleCloseAll,
+            onClearRecent: () => {
+              setRecentNames([]);
+              notify('Lista de arquivos recentes limpa.', 'info');
+            },
+            onUndo: () => activeEditorRef.current?.undo(),
+            onRedo: () => activeEditorRef.current?.redo(),
+            onSelectAll: () => activeEditorRef.current?.selectAll(),
+            onDuplicateLine: () => runMacroAction('duplicateLine'),
+            onDeleteLine: () => runMacroAction('deleteLine'),
+            onMoveLineUp: () => activeEditorRef.current?.moveLineUp(),
+            onMoveLineDown: () => activeEditorRef.current?.moveLineDown(),
+            onToggleComment: () => runMacroAction('toggleComment'),
+            onJoinLines: () => runMacroAction('joinLines'),
+            onSortAsc: () => runMacroAction('sortAsc'),
+            onSortDesc: () => runMacroAction('sortDesc'),
+            onRemoveDuplicates: () => runMacroAction('removeDuplicateLines'),
+            onRemoveEmpty: () => runMacroAction('removeEmptyLines'),
+            onTrimTrailing: () => runMacroAction('trimTrailing'),
+            onToUpper: () => runMacroAction('toUpper'),
+            onToLower: () => runMacroAction('toLower'),
+            onToTitle: () => runMacroAction('toTitle'),
+            onTabsToSpaces: () => runMacroAction('tabsToSpaces'),
+            onSpacesToTabs: () => runMacroAction('spacesToTabs'),
+            onOpenFind: () => handleOpenFind('find'),
+            onOpenReplace: () => handleOpenFind('replace'),
+            onOpenFindInFiles: () => handleOpenFind('findInFiles'),
+            onOpenGotoLine: () => handleOpenFind('gotoLine'),
+            onToggleBookmark: () => handleToggleBookmarkLine(effectiveTab.id, cursorStats.line),
+            onNextBookmark: handleNextBookmark,
+            onClearBookmarks: () => {
+              updateTab(effectiveTab.id, { bookmarks: [] });
+              notify('Marcadores da aba removidos.', 'info');
+            },
+            onToggleSetting: handleToggleSetting,
+            onSetTheme: handleSetTheme,
+            onZoomIn: () => handleZoom(1),
+            onZoomOut: () => handleZoom(-1),
+            onZoomReset: () => handleZoom('reset'),
+            onToggleSplit: handleToggleSplit,
+            onToggleFocus: () => setFocusMode((f) => !f),
+            onSetLanguage: (lang: LanguageId) => {
+              updateTab(effectiveTab.id, { language: lang });
+              notify(`Linguagem alterada para ${getLanguageMeta(lang).label}.`, 'info');
+            },
+            onAutoDetectLanguage: () => {
+              const detected = detectLanguageFromFile(effectiveTab.name, effectiveTab.content);
+              updateTab(effectiveTab.id, { language: detected });
+              notify(`Linguagem detectada: ${getLanguageMeta(detected).label}.`, 'info');
+            },
+            onSetEncoding: (enc: EncodingType) => {
+              updateTab(effectiveTab.id, { encoding: enc });
+              notify(`Codificação alterada para ${enc}.`, 'info');
+            },
+            onConvertEol: handleConvertEol,
+            onFormatJson: () => runMacroAction('formatJson'),
+            onMinifyJson: () => runMacroAction('minifyJson'),
+            onBase64Encode: () => {
+              activeEditorRef.current?.applyTransform(encodeBase64);
+              notify('Texto codificado em Base64.', 'success');
+            },
+            onBase64Decode: () => {
+              const selected = activeEditorRef.current?.getSelectedText();
+              const input = selected || effectiveTab.content;
+              const res = decodeBase64(input);
+              if (res.ok) {
+                activeEditorRef.current?.applyTransform(() => res.value);
+                notify('Base64 decodificado com sucesso.', 'success');
+              } else {
+                notify(res.error, 'error');
+              }
+            },
+            onUrlEncode: () => activeEditorRef.current?.applyTransform(encodeURIComponent),
+            onUrlDecode: () => {
+              activeEditorRef.current?.applyTransform((t) => {
+                try {
+                  return decodeURIComponent(t);
+                } catch {
+                  return t;
+                }
+              });
+            },
+            onOpenStats: () => setDialog('stats'),
+            onOpenDiff: () => {
+              setDialogTabId(effectiveTab.id);
+              setDialog('diff');
+            },
+            onOpenHashUuid: () => setDialog('hashUuid'),
+            onExportHtml: () => {
+              exportAsHtmlFile(
+                effectiveTab.name,
+                effectiveTab.content,
+                isSchemeDark(settings.colorScheme)
+              );
+              notify(`Exportado como ${effectiveTab.name}.html`, 'success');
+            },
+            onToggleMacroRecord: toggleMacroRecord,
+            onPlayMacro: playMacro,
+            onOpenShortcuts: () => setDialog('shortcuts'),
+            onOpenAbout: () => setDialog('about'),
+          }}
+        />
+      )}
+
+      {/* Compact icon toolbar */}
+      {!focusMode && settings.showToolbar && (
+        <Toolbar
+          settings={settings}
+          splitView={splitView}
+          isRecordingMacro={isRecordingMacro}
+          hasMacro={Boolean(savedMacro)}
+          dirtyCount={dirtyCount}
+          onNewTab={handleNewTab}
+          onOpenFiles={handleOpenFiles}
+          onSave={() => saveTab(effectiveTab)}
+          onSaveAll={handleSaveAll}
+          onCloseTab={() => requestCloseTab(effectiveTab.id)}
+          onUndo={() => activeEditorRef.current?.undo()}
+          onRedo={() => activeEditorRef.current?.redo()}
+          onOpenFind={() => handleOpenFind('find')}
+          onOpenReplace={() => handleOpenFind('replace')}
+          onToggleWordWrap={() => handleToggleSetting('wordWrap')}
+          onToggleWhitespace={() => handleToggleSetting('showWhitespace')}
+          onToggleSidebar={() => handleToggleSetting('showSidebar')}
+          onToggleMinimap={() => handleToggleSetting('showMinimap')}
+          onToggleSplit={handleToggleSplit}
+          onOpenDiff={() => {
+            setDialogTabId(effectiveTab.id);
+            setDialog('diff');
+          }}
+          onToggleBookmark={() => handleToggleBookmarkLine(effectiveTab.id, cursorStats.line)}
+          onZoomIn={() => handleZoom(1)}
+          onZoomOut={() => handleZoom(-1)}
+          onToggleMacroRecord={toggleMacroRecord}
+          onPlayMacro={playMacro}
+          onQuickToggleTheme={handleQuickToggleTheme}
+        />
+      )}
+
+      {/* Exit focus mode floating button */}
+      {focusMode && (
+        <button
+          type="button"
+          onClick={() => setFocusMode(false)}
+          className="fixed right-4 top-3 z-40 flex items-center gap-1.5 rounded border px-2.5 py-1 text-[11px] font-medium shadow-md"
+          style={{
+            backgroundColor: 'var(--npp-chrome)',
+            borderColor: 'var(--npp-border)',
+            color: 'var(--npp-text)',
+          }}
+        >
+          <X className="h-3.5 w-3.5" />
+          Sair do modo foco (F11)
+        </button>
+      )}
+
+      {/* Main workspace: Sidebar + Editor(s) + Document Map */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {!focusMode && settings.showSidebar && (
+          <Sidebar
+            activePanel={settings.sidebarTab}
+            tabs={tabs}
+            activeTab={activeTab}
+            functions={functions}
+            searchMatches={searchMatches}
+            lastSearchQuery={lastSearchQuery}
+            recentNames={recentNames}
+            onChangePanel={(sidebarTab: SidebarTab) =>
+              setSettings((s) => ({ ...s, sidebarTab }))
+            }
+            onCloseSidebar={() => setSettings((s) => ({ ...s, showSidebar: false }))}
+            onSelectTab={(id) => {
+              setActiveTabId(id);
+              setFocusedPane('primary');
+            }}
+            onCloseTab={requestCloseTab}
+            onNewTab={handleNewTab}
+            onOpenFiles={handleOpenFiles}
+            onJumpToLine={handleJumpToLine}
+            onRemoveBookmark={(line) => handleToggleBookmarkLine(activeTab.id, line)}
+            onClearBookmarks={() => updateTab(activeTab.id, { bookmarks: [] })}
+            onClearSearch={() => {
+              setSearchMatches([]);
+              setLastSearchQuery('');
+            }}
+          />
+        )}
+
+        {/* Editor Area (Single or Split View) */}
+        <main className="flex min-w-0 flex-1 overflow-hidden">
+          {/* Primary Pane */}
+          <div
+            className={`flex min-w-0 flex-1 flex-col overflow-hidden ${splitView ? 'border-r' : ''}`}
+            style={{
+              borderColor: 'var(--npp-border)',
+              backgroundColor: 'var(--npp-bg)',
+            }}
+          >
+            <TabBar
+              tabs={tabs}
+              activeTabId={activeTab.id}
+              onSelect={(id) => {
+                setActiveTabId(id);
+                setFocusedPane('primary');
+              }}
+              onClose={requestCloseTab}
+              onCloseOthers={handleCloseOthers}
+              onCloseRight={handleCloseRight}
+              onDuplicate={handleDuplicateTab}
+              onRename={(id) => {
+                setDialogTabId(id);
+                setDialog('renameTab');
+              }}
+              onCompareWith={(id) => {
+                setDialogTabId(id);
+                setDialog('diff');
+              }}
+              onReorder={handleReorderTabs}
+              onNewTab={handleNewTab}
+            />
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+              <div className="min-w-0 flex-1 overflow-hidden">
+                <CodeEditorPane
+                  ref={primaryEditorRef}
+                  tab={activeTab}
+                  settings={settings}
+                  onChangeContent={handleChangeContent}
+                  onToggleBookmarkLine={handleToggleBookmarkLine}
+                  onCursorStats={focusedPane === 'primary' ? setCursorStats : undefined}
+                  onScrollFraction={(fraction, viewportFraction) =>
+                    setScrollState({ fraction, viewportFraction })
+                  }
+                  onFocus={() => setFocusedPane('primary')}
+                />
+              </div>
+              {settings.showMinimap && !splitView && (
+                <DocumentMap
+                  content={activeTab.content}
+                  bookmarks={activeTab.bookmarks}
+                  scrollFraction={scrollState.fraction}
+                  viewportFraction={scrollState.viewportFraction}
+                  onJump={(f) => primaryEditorRef.current?.scrollToFraction(f)}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Secondary Split Pane */}
+          {splitView && secondaryTab && (
+            <div
+              className="flex min-w-0 flex-1 flex-col overflow-hidden"
+              style={{ backgroundColor: 'var(--npp-bg)' }}
+            >
+              <div className="flex items-center justify-between border-b pr-1" style={{ backgroundColor: 'var(--npp-inactive-tab)', borderColor: 'var(--npp-border)' }}>
+                <div className="min-w-0 flex-1">
+                  <TabBar
+                    compact
+                    tabs={tabs}
+                    activeTabId={secondaryTab.id}
+                    onSelect={(id) => {
+                      setSecondaryTabId(id);
+                      setFocusedPane('secondary');
+                    }}
+                    onClose={requestCloseTab}
+                    onCloseOthers={handleCloseOthers}
+                    onCloseRight={handleCloseRight}
+                    onDuplicate={handleDuplicateTab}
+                    onRename={(id) => {
+                      setDialogTabId(id);
+                      setDialog('renameTab');
+                    }}
+                    onCompareWith={(id) => {
+                      setDialogTabId(id);
+                      setDialog('diff');
+                    }}
+                    onReorder={handleReorderTabs}
+                    onNewTab={handleNewTab}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSplitView(false);
+                    setFocusedPane('primary');
+                  }}
+                  title="Fechar vista dividida"
+                  className="ml-1 flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] hover:opacity-100"
+                  style={{ color: 'var(--npp-text-muted)' }}
+                >
+                  <Columns2 className="h-3 w-3" />
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <CodeEditorPane
+                  ref={secondaryEditorRef}
+                  tab={secondaryTab}
+                  settings={settings}
+                  onChangeContent={handleChangeContent}
+                  onToggleBookmarkLine={handleToggleBookmarkLine}
+                  onCursorStats={focusedPane === 'secondary' ? setCursorStats : undefined}
+                  onFocus={() => setFocusedPane('secondary')}
+                />
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Bottom status bar */}
+      {settings.showStatusBar && (
+        <StatusBar
+          language={effectiveTab.language}
+          eol={effectiveTab.eol}
+          encoding={effectiveTab.encoding}
+          stats={cursorStats}
+          fontSize={settings.fontSize}
+          tabSize={settings.tabSize}
+          useTabs={settings.useTabs}
+          onSetLanguage={(lang) => {
+            updateTab(effectiveTab.id, { language: lang });
+            notify(`Linguagem alterada para ${getLanguageMeta(lang).label}.`, 'info');
+          }}
+          onConvertEol={handleConvertEol}
+          onSetEncoding={(enc) => {
+            updateTab(effectiveTab.id, { encoding: enc });
+            notify(`Codificação alterada para ${enc}.`, 'info');
+          }}
+          onChangeIndent={(useTabs, tabSize) => {
+            setSettings((prev) => ({ ...prev, useTabs, tabSize }));
+            notify(`Indentação: ${useTabs ? 'Tabs' : 'Espaços'} (${tabSize}).`, 'info');
+          }}
+          onZoomReset={() => handleZoom('reset')}
+          onOpenGotoLine={() => handleOpenFind('gotoLine')}
+        />
+      )}
+
+      {/* Drag & drop overlay */}
+      {isDraggingFile && (
+        <div
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs"
+        >
+          <div
+            className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed px-10 py-8 text-center"
+            style={{
+              backgroundColor: 'var(--npp-chrome)',
+              borderColor: 'var(--npp-accent)',
+            }}
+          >
+            <Upload className="h-8 w-8" style={{ color: 'var(--npp-accent)' }} />
+            <div className="text-sm font-semibold">Solte os arquivos para abrir em novas abas</div>
+            <div className="text-xs" style={{ color: 'var(--npp-text-muted)' }}>
+              A linguagem e quebra de linha (LF/CRLF) serão detectadas automaticamente.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Find / Replace / Go to Line Dialog */}
+      {(dialog === 'find' || dialog === 'replace' || dialog === 'findInFiles' || dialog === 'gotoLine') && (
+        <FindReplaceModal
+          mode={dialog}
+          initialQuery={findInitialQuery}
+          onChangeMode={setDialog}
+          onClose={() => setDialog(null)}
+          onFind={handleFind}
+          onCount={handleCountMatches}
+          onReplaceOne={handleReplaceOne}
+          onReplaceAll={handleReplaceAll}
+          onMarkAll={handleMarkAll}
+          onFindInAllTabs={handleFindInAllTabs}
+          onGotoLine={(line) => activeEditorRef.current?.gotoLine(line)}
+          totalLines={cursorStats.totalLines}
+          currentLine={cursorStats.line}
+        />
+      )}
+
+      {/* Side-by-Side Diff View */}
+      {dialog === 'diff' && (
+        <DiffView
+          tabs={tabs}
+          initialLeftId={dialogTabId ?? effectiveTab.id}
+          onClose={() => setDialog(null)}
+        />
+      )}
+
+      {/* Utility Modals */}
+      {dialog === 'stats' && (
+        <StatsModal tab={effectiveTab} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'hashUuid' && (
+        <HashUuidModal
+          initialText={activeEditorRef.current?.getSelectedText() || effectiveTab.content}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'shortcuts' && <ShortcutsModal onClose={() => setDialog(null)} />}
+      {dialog === 'about' && <AboutModal onClose={() => setDialog(null)} />}
+      {dialog === 'renameTab' && renameTarget && (
+        <RenameTabModal
+          initialName={renameTarget.name}
+          onConfirm={(newName) => {
+            const lang = detectLanguageFromFile(newName, renameTarget.content);
+            updateTab(renameTarget.id, { name: newName, language: lang });
+            setDialog(null);
+            notify(`Aba renomeada para "${newName}".`, 'success');
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'confirmClose' && renameTarget && (
+        <ConfirmCloseModal
+          tabName={renameTarget.name}
+          onSaveAndClose={() => {
+            saveTab(renameTarget);
+            forceCloseTab(renameTarget.id);
+            setDialog(null);
+          }}
+          onDiscard={() => {
+            forceCloseTab(renameTarget.id);
+            setDialog(null);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+
+      {/* Subtle toast feedback */}
+      {toasts.length > 0 && (
+        <div className="pointer-events-none fixed bottom-9 right-4 z-50 flex flex-col items-end gap-1.5">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className="animate-npp-pop rounded-md border px-3 py-1.5 text-xs font-medium shadow-lg"
+              style={{
+                backgroundColor: 'var(--npp-chrome)',
+                borderColor:
+                  toast.tone === 'error'
+                    ? 'var(--npp-dirty)'
+                    : toast.tone === 'success'
+                      ? 'var(--npp-accent)'
+                      : 'var(--npp-border)',
+                color: 'var(--npp-text)',
+              }}
+            >
+              {toast.text}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

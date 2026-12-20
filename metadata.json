@@ -1,0 +1,6 @@
+{
+  "name": "NotepadLX",
+  "description": "Editor de código e texto com abas, destaque de sintaxe, divisão de tela, comparação de arquivos, macros e suporte completo a LF/CRLF inspirado no Notepad++ para Linux.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

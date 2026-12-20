@@ -1,0 +1,447 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Bookmark,
+  Braces,
+  FilePlus2,
+  Files,
+  FolderOpen,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  EditorTab,
+  FunctionSymbol,
+  SearchMatch,
+  SidebarTab,
+} from '../types/editor';
+import { getLanguageMeta } from '../utils/languages';
+
+interface SidebarProps {
+  activePanel: SidebarTab;
+  tabs: EditorTab[];
+  activeTab: EditorTab;
+  functions: FunctionSymbol[];
+  searchMatches: SearchMatch[];
+  lastSearchQuery: string;
+  recentNames: string[];
+  onChangePanel: (panel: SidebarTab) => void;
+  onCloseSidebar: () => void;
+  onSelectTab: (id: string) => void;
+  onCloseTab: (id: string) => void;
+  onNewTab: () => void;
+  onOpenFiles: () => void;
+  onJumpToLine: (tabId: string, line: number) => void;
+  onRemoveBookmark: (line: number) => void;
+  onClearBookmarks: () => void;
+  onClearSearch: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  activePanel,
+  tabs,
+  activeTab,
+  functions,
+  searchMatches,
+  lastSearchQuery,
+  recentNames,
+  onChangePanel,
+  onCloseSidebar,
+  onSelectTab,
+  onCloseTab,
+  onNewTab,
+  onOpenFiles,
+  onJumpToLine,
+  onRemoveBookmark,
+  onClearBookmarks,
+  onClearSearch,
+}) => {
+  const [filterText, setFilterText] = useState('');
+
+  const filteredTabs = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) return tabs;
+    return tabs.filter((t) => t.name.toLowerCase().includes(q));
+  }, [tabs, filterText]);
+
+  const bookmarkEntries = useMemo(() => {
+    const lines = activeTab.content.split(/\r?\n/);
+    return [...activeTab.bookmarks]
+      .filter((l) => l >= 1 && l <= lines.length)
+      .sort((a, b) => a - b)
+      .map((line) => ({
+        line,
+        preview: lines[line - 1]?.trim() || '(linha vazia)',
+      }));
+  }, [activeTab.bookmarks, activeTab.content]);
+
+  const groupedMatches = useMemo(() => {
+    const map = new Map<string, { tabId: string; tabName: string; items: SearchMatch[] }>();
+    for (const m of searchMatches) {
+      const existing = map.get(m.tabId);
+      if (existing) existing.items.push(m);
+      else map.set(m.tabId, { tabId: m.tabId, tabName: m.tabName, items: [m] });
+    }
+    return Array.from(map.values());
+  }, [searchMatches]);
+
+  const railButtons: Array<{ id: SidebarTab; title: string; icon: React.ReactNode; count?: number }> = [
+    { id: 'files', title: 'Abas e Arquivos', icon: <Files className="h-4 w-4" /> },
+    { id: 'functions', title: 'Lista de Funções', icon: <Braces className="h-4 w-4" />, count: functions.length || undefined },
+    { id: 'bookmarks', title: 'Marcadores', icon: <Bookmark className="h-4 w-4" />, count: bookmarkEntries.length || undefined },
+    { id: 'search', title: 'Resultados da Busca', icon: <Search className="h-4 w-4" />, count: searchMatches.length || undefined },
+  ];
+
+  const panelTitle =
+    activePanel === 'files'
+      ? 'Explorador de Abas'
+      : activePanel === 'functions'
+        ? 'Lista de Funções'
+        : activePanel === 'bookmarks'
+          ? 'Marcadores'
+          : 'Resultados da Busca';
+
+  return (
+    <aside
+      className="flex h-full shrink-0 border-r"
+      style={{
+        backgroundColor: 'var(--npp-surface)',
+        borderColor: 'var(--npp-border)',
+      }}
+    >
+      {/* Slim vertical icon rail */}
+      <div
+        className="flex w-10 shrink-0 flex-col items-center gap-1 border-r py-2"
+        style={{
+          backgroundColor: 'var(--npp-chrome)',
+          borderColor: 'var(--npp-border-subtle)',
+        }}
+      >
+        {railButtons.map((btn) => {
+          const active = activePanel === btn.id;
+          return (
+            <button
+              key={btn.id}
+              type="button"
+              title={btn.title}
+              aria-label={btn.title}
+              onClick={() => onChangePanel(btn.id)}
+              className="relative flex h-8 w-8 items-center justify-center rounded transition-colors duration-100"
+              style={{
+                backgroundColor: active ? 'var(--npp-accent-soft)' : 'transparent',
+                color: active ? 'var(--npp-accent)' : 'var(--npp-text-muted)',
+              }}
+            >
+              {btn.icon}
+              {btn.count !== undefined && (
+                <span
+                  className="absolute right-0.5 top-0.5 flex h-3 min-w-3 items-center justify-center rounded-full px-0.5 font-mono text-[8px] font-semibold tabular-nums text-white"
+                  style={{ backgroundColor: 'var(--npp-accent)' }}
+                >
+                  {btn.count > 99 ? '99+' : btn.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Panel body */}
+      <div className="flex w-56 flex-col overflow-hidden">
+        <div
+          className="flex h-8 shrink-0 items-center justify-between border-b px-3 text-[11px] font-semibold"
+          style={{
+            borderColor: 'var(--npp-border-subtle)',
+            color: 'var(--npp-text-muted)',
+          }}
+        >
+          <span className="truncate">{panelTitle}</span>
+          <button
+            type="button"
+            onClick={onCloseSidebar}
+            aria-label="Ocultar painel lateral"
+            className="flex h-5 w-5 items-center justify-center rounded opacity-70 hover:opacity-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-2 text-xs">
+          {activePanel === 'files' && (
+            <div className="space-y-2">
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={onNewTab}
+                  className="flex flex-1 items-center justify-center gap-1 rounded border py-1 text-[11px] font-medium transition-colors"
+                  style={{
+                    borderColor: 'var(--npp-border)',
+                    backgroundColor: 'var(--npp-chrome)',
+                  }}
+                >
+                  <FilePlus2 className="h-3 w-3" />
+                  Novo
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenFiles}
+                  className="flex flex-1 items-center justify-center gap-1 rounded border py-1 text-[11px] font-medium transition-colors"
+                  style={{
+                    borderColor: 'var(--npp-border)',
+                    backgroundColor: 'var(--npp-chrome)',
+                  }}
+                >
+                  <FolderOpen className="h-3 w-3" />
+                  Abrir
+                </button>
+              </div>
+
+              <input
+                type="text"
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                placeholder="Filtrar abas..."
+                className="w-full rounded border px-2 py-1 text-[11px] outline-none"
+                style={{
+                  backgroundColor: 'var(--npp-bg)',
+                  borderColor: 'var(--npp-border-subtle)',
+                  color: 'var(--npp-text)',
+                }}
+              />
+
+              <div className="space-y-0.5">
+                {filteredTabs.map((tab) => {
+                  const active = tab.id === activeTab.id;
+                  const dirty = tab.content !== tab.savedContent;
+                  const meta = getLanguageMeta(tab.language);
+                  return (
+                    <div
+                      key={tab.id}
+                      onClick={() => onSelectTab(tab.id)}
+                      className="group flex cursor-pointer items-center justify-between gap-1.5 rounded px-2 py-1.5 transition-colors"
+                      style={{
+                        backgroundColor: active ? 'var(--npp-accent-soft)' : 'transparent',
+                        color: active ? 'var(--npp-text)' : 'var(--npp-text-muted)',
+                      }}
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="w-7 shrink-0 font-mono text-[9px] font-semibold"
+                          style={{ color: dirty ? 'var(--npp-dirty)' : 'var(--npp-accent)' }}
+                        >
+                          {meta.shortLabel}
+                        </span>
+                        <span className="truncate font-medium">{tab.name}</span>
+                        {dirty && (
+                          <span style={{ color: 'var(--npp-dirty)' }}>•</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCloseTab(tab.id);
+                        }}
+                        aria-label={`Fechar ${tab.name}`}
+                        className="rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-75 hover:!opacity-100"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+                {filteredTabs.length === 0 && (
+                  <p className="px-2 py-3 text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
+                    Nenhuma aba encontrada.
+                  </p>
+                )}
+              </div>
+
+              {recentNames.length > 0 && (
+                <div
+                  className="border-t pt-2"
+                  style={{ borderColor: 'var(--npp-border-subtle)' }}
+                >
+                  <div
+                    className="mb-1 px-1 text-[10px] font-medium"
+                    style={{ color: 'var(--npp-text-subtle)' }}
+                  >
+                    Abertos recentemente
+                  </div>
+                  <div className="space-y-0.5">
+                    {recentNames.slice(0, 6).map((name) => (
+                      <div
+                        key={name}
+                        className="truncate px-2 py-0.5 font-mono text-[10px]"
+                        style={{ color: 'var(--npp-text-subtle)' }}
+                      >
+                        {name}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activePanel === 'functions' && (
+            <div className="space-y-0.5">
+              <div
+                className="mb-1.5 truncate px-1 text-[11px]"
+                style={{ color: 'var(--npp-text-subtle)' }}
+              >
+                {activeTab.name} · {functions.length} símbolo{functions.length === 1 ? '' : 's'}
+              </div>
+              {functions.map((sym, idx) => (
+                <button
+                  key={`${sym.name}-${sym.line}-${idx}`}
+                  type="button"
+                  onClick={() => onJumpToLine(activeTab.id, sym.line)}
+                  className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left transition-colors"
+                  style={{ color: 'var(--npp-text)' }}
+                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--npp-accent-soft)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-mono text-[11px] font-medium">{sym.name}</div>
+                    <div className="text-[10px]" style={{ color: 'var(--npp-text-subtle)' }}>
+                      {sym.kind}
+                    </div>
+                  </div>
+                  <span
+                    className="shrink-0 font-mono text-[10px] tabular-nums"
+                    style={{ color: 'var(--npp-text-subtle)' }}
+                  >
+                    :{sym.line}
+                  </span>
+                </button>
+              ))}
+              {functions.length === 0 && (
+                <p className="px-2 py-4 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
+                  Nenhuma função, classe ou seção reconhecida neste arquivo.
+                </p>
+              )}
+            </div>
+          )}
+
+          {activePanel === 'bookmarks' && (
+            <div className="space-y-1">
+              <div className="mb-1.5 flex items-center justify-between px-1">
+                <span className="truncate text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
+                  {bookmarkEntries.length} marcador{bookmarkEntries.length === 1 ? '' : 'es'}
+                </span>
+                {bookmarkEntries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onClearBookmarks}
+                    className="flex items-center gap-1 text-[10px] hover:underline"
+                    style={{ color: 'var(--npp-dirty)' }}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Limpar
+                  </button>
+                )}
+              </div>
+              {bookmarkEntries.map((bm) => (
+                <div
+                  key={bm.line}
+                  onClick={() => onJumpToLine(activeTab.id, bm.line)}
+                  className="group flex cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 transition-colors"
+                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--npp-accent-soft)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono text-[10px] font-semibold tabular-nums" style={{ color: '#3584e4' }}>
+                      Linha {bm.line}
+                    </div>
+                    <div className="truncate font-mono text-[10px]" style={{ color: 'var(--npp-text-muted)' }}>
+                      {bm.preview}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemoveBookmark(bm.line);
+                    }}
+                    aria-label={`Remover marcador da linha ${bm.line}`}
+                    className="rounded p-0.5 opacity-0 group-hover:opacity-75 hover:!opacity-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+              {bookmarkEntries.length === 0 && (
+                <p className="px-2 py-4 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
+                  Clique na margem esquerda ou pressione Ctrl+F2 para marcar linhas importantes.
+                </p>
+              )}
+            </div>
+          )}
+
+          {activePanel === 'search' && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <span className="truncate text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
+                  {lastSearchQuery
+                    ? `"${lastSearchQuery}" · ${searchMatches.length}`
+                    : 'Sem busca ativa'}
+                </span>
+                {searchMatches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onClearSearch}
+                    className="text-[10px] hover:underline"
+                    style={{ color: 'var(--npp-text-muted)' }}
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+
+              {groupedMatches.map((group) => (
+                <div key={group.tabId} className="space-y-0.5">
+                  <div
+                    className="flex items-center justify-between px-1 pt-1 text-[11px] font-semibold"
+                    style={{ color: 'var(--npp-accent)' }}
+                  >
+                    <span className="truncate">{group.tabName}</span>
+                    <span className="font-mono text-[10px] tabular-nums opacity-75">
+                      {group.items.length}
+                    </span>
+                  </div>
+                  {group.items.map((m, idx) => (
+                    <button
+                      key={`${m.tabId}-${m.line}-${m.column}-${idx}`}
+                      type="button"
+                      onClick={() => onJumpToLine(m.tabId, m.line)}
+                      className="block w-full rounded px-2 py-1 text-left transition-colors"
+                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--npp-accent-soft)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                    >
+                      <span
+                        className="mr-1.5 font-mono text-[10px] font-semibold tabular-nums"
+                        style={{ color: 'var(--npp-text-subtle)' }}
+                      >
+                        L{m.line}:
+                      </span>
+                      <span className="font-mono text-[10px]" style={{ color: 'var(--npp-text-muted)' }}>
+                        {m.preview}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+
+              {searchMatches.length === 0 && (
+                <p className="px-2 py-4 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
+                  Use Ctrl+Shift+F para pesquisar um texto ou expressão regular em todas as abas abertas.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+};
