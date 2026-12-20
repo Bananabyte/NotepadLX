@@ -16,7 +16,7 @@ Editor de código e texto leve inspirado no **Notepad++**, desenvolvido em portu
 
 ## 📥 Instalação no Linux (`.deb`)
 
-Baixe a versão mais recente na aba **[Releases](https://github.com/Bananabyte/NotepadLX-/releases)** do repositório (ou em `public/downloads/notepadlx_1.2.1_all.deb`) e instale com:
+Baixe a versão mais recente na aba **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** do repositório (ou em `public/downloads/notepadlx_1.2.1_all.deb`) e instale com:
 
 ```bash
 sudo apt install ./notepadlx_1.2.1_all.deb
