@@ -29,7 +29,42 @@ export type ColorSchemeId =
   | 'nord'
   | 'solarized-light';
 
-export type SidebarTab = 'files' | 'functions' | 'bookmarks' | 'search';
+export type SidebarTab = 'files' | 'functions' | 'bookmarks' | 'search' | 'ftp';
+
+export type FtpProtocol = 'sftp' | 'ftps' | 'ftp';
+
+export interface FtpProfile {
+  id: string;
+  name: string;
+  protocol: FtpProtocol;
+  host: string;
+  port: number;
+  username: string;
+  initialPath: string;
+}
+
+export interface FtpCredentials {
+  password: string;
+  privateKey?: string;
+}
+
+export interface FtpEntry {
+  name: string;
+  path: string;
+  type: 'file' | 'dir' | 'link';
+  size: number;
+  modifyTime: number | null;
+}
+
+export interface RemoteFileRef {
+  profileId: string;
+  profileName: string;
+  protocol: FtpProtocol;
+  host: string;
+  port: number;
+  username: string;
+  remotePath: string;
+}
 
 export interface EditorTab {
   id: string;
@@ -42,6 +77,7 @@ export interface EditorTab {
   bookmarks: number[]; // 1-indexed line numbers
   readOnly?: boolean;
   filePath?: string;
+  remote?: RemoteFileRef;
   lastModified: number;
 }
 
@@ -62,6 +98,7 @@ export interface EditorSettings {
   bracketMatching: boolean;
   codeFolding: boolean;
   autoCloseBrackets: boolean;
+  autocomplete: boolean;
 }
 
 export interface CursorStats {

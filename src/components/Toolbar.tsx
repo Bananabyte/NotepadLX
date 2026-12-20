@@ -15,6 +15,7 @@ import {
   Save,
   SaveAll,
   Search,
+  Server,
   Square,
   Sun,
   Undo2,
@@ -45,6 +46,7 @@ interface ToolbarProps {
   onToggleWordWrap: () => void;
   onToggleWhitespace: () => void;
   onToggleSidebar: () => void;
+  onToggleFtp: () => void;
   onToggleMinimap: () => void;
   onToggleSplit: () => void;
   onOpenDiff: () => void;
@@ -144,6 +146,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onToggleWordWrap,
   onToggleWhitespace,
   onToggleSidebar,
+  onToggleFtp,
   onToggleMinimap,
   onToggleSplit,
   onOpenDiff,
@@ -223,6 +226,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         onClick={onToggleSidebar}
       >
         <PanelLeft className="h-4 w-4" />
+      </ToolBtn>
+      <ToolBtn
+        title="Conexões FTP / SFTP (NppFTP)"
+        active={settings.showSidebar && settings.sidebarTab === 'ftp'}
+        onClick={onToggleFtp}
+      >
+        <Server className="h-4 w-4" />
       </ToolBtn>
       <ToolBtn
         title="Mapa do documento"

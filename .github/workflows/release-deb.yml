@@ -1,0 +1,53 @@
+name: Build e Publicar Release (.deb)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Nome da tag da release (ex.: v1.1.0)'
+        required: true
+        default: 'v1.2.1'
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clonar repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Compilar app e gerar pacote .deb
+        run: |
+          chmod +x packaging/deb/build-deb.sh packaging/deb/notepadlx-launcher.py
+          bash packaging/deb/build-deb.sh
+
+      - name: Publicar na GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          name: NotepadLX ${{ github.event.inputs.tag_name || github.ref_name }}
+          generate_release_notes: true
+          body: |
+            Pacote `.deb` do **NotepadLX** (com **Autocompletar** completo CSS/HTML/JS/SQL e suporte integrado a **FTP / FTPS / SFTP**) para Debian, Ubuntu, Linux Mint, Pop!_OS e derivadas.
+
+            ### Instalação
+            ```bash
+            sudo apt install ./notepadlx_1.2.1_all.deb
+            ```
+          files: |
+            public/downloads/notepadlx_1.2.1_all.deb

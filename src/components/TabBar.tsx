@@ -104,7 +104,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                 e.stopPropagation();
                 setCtxMenu({ x: e.clientX, y: e.clientY, tabId: tab.id });
               }}
-              title={`${tab.name}${isDirty ? ' (não salvo)' : ''} — ${meta.label}`}
+              title={`${tab.name}${tab.remote ? ` (${tab.remote.protocol.toUpperCase()} ${tab.remote.host}:${tab.remote.remotePath})` : ''}${isDirty ? ' (não salvo)' : ''} — ${meta.label}`}
               className="group relative flex h-[30px] max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t border-x border-t px-2.5 text-xs transition-colors duration-100"
               style={{
                 backgroundColor: isActive ? 'var(--npp-active-tab)' : 'transparent',
@@ -123,7 +123,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   color: isDirty ? 'var(--npp-dirty)' : isActive ? 'var(--npp-accent)' : 'var(--npp-text-subtle)',
                 }}
               >
-                {meta.shortLabel}
+                {tab.remote ? tab.remote.protocol.toUpperCase() : meta.shortLabel}
               </span>
               <span className="truncate whitespace-nowrap font-medium">
                 {tab.name}

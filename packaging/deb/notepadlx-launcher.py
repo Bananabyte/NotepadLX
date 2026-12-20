@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Launcher nativo do NotepadLX para Linux (.deb).
+"""Launcher nativo do NotepadLX 1.1.0 para Linux (.deb).
 
-Serve os arquivos estáticos compilados em /opt/notepadlx/web exclusivamente
-em 127.0.0.1 (com porta fixa para preservar o localStorage entre sessões)
-e abre em janela de aplicativo dedicada usando um navegador Chromium/Chrome,
-com fallback automático para o navegador padrão via xdg-open.
+Inicia o backend local Node.js (/opt/notepadlx/server/server.cjs) exclusivamente
+em 127.0.0.1 para oferecer o editor offline + suporte completo a FTP/FTPS/SFTP
+(com fallback automático para servidor Python caso Node.js não esteja disponível).
+Abre em janela dedicada Chromium/Chrome ou navegador padrão via xdg-open.
 """
 
 from __future__ import annotations
@@ -24,8 +24,10 @@ import time
 import urllib.parse
 from pathlib import Path
 
-APP_VERSION = "1.0.0"
-WEB_ROOT = Path("/opt/notepadlx/web")
+APP_VERSION = "1.2.1"
+APP_ROOT = Path("/opt/notepadlx")
+WEB_ROOT = APP_ROOT / "web"
+NODE_SERVER = APP_ROOT / "server" / "server.cjs"
 DEFAULT_PORT = 38471
 PROFILE_DIR = Path.home() / ".config" / "notepadlx" / "browser-profile"
 
@@ -43,7 +45,7 @@ CHROMIUM_CANDIDATES = (
 def read_cli_files(args: list[str]) -> list[dict[str, str]]:
     """Lê com segurança arquivos de texto passados via linha de comando."""
     items: list[dict[str, str]] = []
-    max_bytes = 5 * 1024 * 1024  # 5 MiB por arquivo
+    max_bytes = 5 * 1024 * 1024
     for raw in args:
         p = Path(raw).expanduser()
         if not p.exists() or not p.is_file():
@@ -57,7 +59,7 @@ def read_cli_files(args: list[str]) -> list[dict[str, str]]:
     return items
 
 
-class NotepadLXHandler(http.server.SimpleHTTPRequestHandler):
+class FallbackHandler(http.server.SimpleHTTPRequestHandler):
     initial_files_payload: str = "[]"
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002
@@ -75,8 +77,7 @@ class NotepadLXHandler(http.server.SimpleHTTPRequestHandler):
                 safe_json = self.initial_files_payload.replace("</", "<\\/")
                 inject = f"<script>window.__NOTEPADLX_INITIAL_FILES__={safe_json};</script>\n"
                 html = html.replace("</head>", f"{inject}</head>", 1)
-                # Limpa após primeira entrega para não duplicar ao recarregar
-                NotepadLXHandler.initial_files_payload = "[]"
+                FallbackHandler.initial_files_payload = "[]"
             encoded = html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -86,7 +87,6 @@ class NotepadLXHandler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(encoded)
             return
 
-        # Fallback SPA para caminhos desconhecidos sem extensão
         rel = parsed.path.lstrip("/")
         candidate = (WEB_ROOT / rel).resolve()
         if not str(candidate).startswith(str(WEB_ROOT.resolve())):
@@ -107,6 +107,17 @@ def pick_port(preferred: int) -> int:
             return int(s.getsockname()[1])
 
 
+def wait_for_port(port: int, timeout_s: float = 6.0) -> bool:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.25)
+            if s.connect_ex(("127.0.0.1", port)) == 0:
+                return True
+        time.sleep(0.1)
+    return False
+
+
 def find_chromium_binary() -> str | None:
     for binary in CHROMIUM_CANDIDATES:
         path = shutil.which(binary)
@@ -115,9 +126,51 @@ def find_chromium_binary() -> str | None:
     return None
 
 
+def launch_ui(url: str, no_browser: bool, stop_cb) -> int:
+    if no_browser:
+        print(f"NotepadLX rodando em {url} (Ctrl+C para encerrar)")
+        try:
+            while True:
+                time.sleep(0.4)
+        except KeyboardInterrupt:
+            pass
+        stop_cb()
+        return 0
+
+    chromium = find_chromium_binary()
+    if chromium:
+        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            chromium,
+            f"--app={url}",
+            f"--user-data-dir={PROFILE_DIR}",
+            "--class=notepadlx",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ]
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc.wait()
+        finally:
+            stop_cb()
+        return 0
+
+    xdg = shutil.which("xdg-open")
+    if xdg:
+        subprocess.Popen([xdg, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"NotepadLX aberto em {url}. Pressione Ctrl+C no terminal para encerrar.")
+    try:
+        while True:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    stop_cb()
+    return 0
+
+
 def print_help() -> None:
     print(
-        f"NotepadLX {APP_VERSION} — Editor de Código para Linux\n\n"
+        f"NotepadLX {APP_VERSION} — Editor de Código para Linux (com FTP/FTPS/SFTP)\n\n"
         "Uso:\n"
         "  notepadlx [arquivos...]     Abre o NotepadLX (e opcionalmente carrega arquivos)\n"
         "  notepadlx --no-browser      Apenas inicia o servidor local e exibe a URL\n"
@@ -142,68 +195,56 @@ def main() -> int:
         print(f"Erro: diretório da aplicação não encontrado em {WEB_ROOT}", file=sys.stderr)
         return 1
 
-    mimetypes.add_type("application/javascript", ".js")
-    mimetypes.add_type("application/javascript", ".mjs")
-    mimetypes.add_type("text/css", ".css")
-    mimetypes.add_type("image/svg+xml", ".svg")
-
-    files_data = read_cli_files(file_args)
-    NotepadLXHandler.initial_files_payload = json.dumps(files_data, ensure_ascii=False)
-
+    files_json = json.dumps(read_cli_files(file_args), ensure_ascii=False)
     port = pick_port(DEFAULT_PORT)
-    handler = functools.partial(NotepadLXHandler, directory=str(WEB_ROOT))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
     url = f"http://127.0.0.1:{port}/"
 
-    def shutdown_handler(_signum=None, _frame=None) -> None:
-        threading.Thread(target=server.shutdown, daemon=True).start()
+    node_bin = shutil.which("node")
+    if node_bin and NODE_SERVER.is_file():
+        env = os.environ.copy()
+        env["NOTEPADLX_PORT"] = str(port)
+        env["NOTEPADLX_WEB_ROOT"] = str(WEB_ROOT)
+        env["NOTEPADLX_INITIAL_FILES_JSON"] = files_json
+        env.setdefault("ALLOW_PRIVATE_FTP_HOSTS", "true")
 
-    signal.signal(signal.SIGINT, shutdown_handler)
-    signal.signal(signal.SIGTERM, shutdown_handler)
+        node_proc = subprocess.Popen(
+            [node_bin, str(NODE_SERVER)],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=sys.stderr,
+        )
 
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+        def stop_node(_signum=None, _frame=None) -> None:
+            if node_proc.poll() is None:
+                node_proc.terminate()
+                try:
+                    node_proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    node_proc.kill()
 
-    if no_browser:
-        print(f"NotepadLX rodando em {url} (Ctrl+C para encerrar)")
-        try:
-            while thread.is_alive():
-                time.sleep(0.3)
-        except KeyboardInterrupt:
-            pass
+        signal.signal(signal.SIGINT, lambda *_: (stop_node(), sys.exit(0)))
+        signal.signal(signal.SIGTERM, lambda *_: (stop_node(), sys.exit(0)))
+
+        if wait_for_port(port):
+            return launch_ui(url, no_browser, stop_node)
+        stop_node()
+        print("Aviso: backend Node.js não iniciou; usando modo offline.", file=sys.stderr)
+
+    # Fallback offline (sem FTP/SFTP) caso Node.js não esteja instalado
+    mimetypes.add_type("application/javascript", ".js")
+    mimetypes.add_type("text/css", ".css")
+    mimetypes.add_type("image/svg+xml", ".svg")
+    FallbackHandler.initial_files_payload = files_json
+    handler = functools.partial(FallbackHandler, directory=str(WEB_ROOT))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
+
+    def stop_py() -> None:
         server.shutdown()
-        return 0
 
-    chromium = find_chromium_binary()
-    if chromium:
-        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-        cmd = [
-            chromium,
-            f"--app={url}",
-            f"--user-data-dir={PROFILE_DIR}",
-            "--class=notepadlx",
-            "--no-first-run",
-            "--no-default-browser-check",
-        ]
-        try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            proc.wait()
-        finally:
-            server.shutdown()
-        return 0
-
-    # Fallback para navegador padrão (ex.: Firefox)
-    xdg = shutil.which("xdg-open")
-    if xdg:
-        subprocess.Popen([xdg, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"NotepadLX aberto em {url}. Pressione Ctrl+C no terminal para encerrar.")
-    try:
-        while thread.is_alive():
-            time.sleep(0.5)
-    except KeyboardInterrupt:
-        pass
-    server.shutdown()
-    return 0
+    signal.signal(signal.SIGINT, lambda *_: (threading.Thread(target=server.shutdown, daemon=True).start(),))
+    signal.signal(signal.SIGTERM, lambda *_: (threading.Thread(target=server.shutdown, daemon=True).start(),))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return launch_ui(url, no_browser, stop_py)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,8 @@ import {
   EditorTab,
   EncodingType,
   EolType,
+  FtpCredentials,
+  FtpProfile,
   LanguageId,
   MacroActionType,
   RecordedMacro,
@@ -47,6 +49,12 @@ import {
   saveSettings,
   saveTabs,
 } from './utils/storage';
+import { downloadDebPackage } from './utils/debDownload';
+import {
+  ftpWrite,
+  loadFtpProfiles,
+  saveFtpProfiles,
+} from './utils/ftpClient';
 import { MenuBar } from './components/MenuBar';
 import { Toolbar } from './components/Toolbar';
 import { TabBar } from './components/TabBar';
@@ -112,6 +120,13 @@ export default function App() {
   const [recordingBuffer, setRecordingBuffer] = useState<MacroActionType[]>([]);
   const [savedMacro, setSavedMacro] = useState<RecordedMacro | null>(initial.savedMacro);
   const [recentNames, setRecentNames] = useState<string[]>(initial.recentNames);
+
+  // FTP / SFTP state (profiles metadata saved without passwords; credentials strictly in memory)
+  const [ftpProfiles, setFtpProfiles] = useState<FtpProfile[]>(() => loadFtpProfiles());
+  const [connectedFtpProfile, setConnectedFtpProfile] = useState<FtpProfile | null>(null);
+  const [ftpCredentialsByProfile, setFtpCredentialsByProfile] = useState<
+    Record<string, FtpCredentials>
+  >({});
 
   const [cursorStats, setCursorStats] = useState<CursorStats>({
     line: 1,
@@ -306,13 +321,102 @@ export default function App() {
     fileInputRef.current?.click();
   }, []);
 
+  const handleSaveFtpProfiles = useCallback((next: FtpProfile[]) => {
+    setFtpProfiles(next);
+    saveFtpProfiles(next);
+  }, []);
+
+  const handleFtpConnect = useCallback((profile: FtpProfile, creds: FtpCredentials) => {
+    setConnectedFtpProfile(profile);
+    setFtpCredentialsByProfile((prev) => ({ ...prev, [profile.id]: creds }));
+  }, []);
+
+  const handleFtpDisconnect = useCallback(() => {
+    setConnectedFtpProfile(null);
+  }, []);
+
+  const handleOpenRemoteFile = useCallback(
+    (profile: FtpProfile, remotePath: string, rawContent: string) => {
+      const existing = tabs.find(
+        (t) => t.remote?.profileId === profile.id && t.remote?.remotePath === remotePath
+      );
+      if (existing) {
+        setActiveTabId(existing.id);
+        setFocusedPane('primary');
+        notify(`Arquivo já aberto: ${existing.name}`, 'info');
+        return;
+      }
+      const fileName = remotePath.split('/').pop() || 'remoto.txt';
+      const eol = detectEol(rawContent);
+      const lf = normalizeToLf(rawContent);
+      const language = detectLanguageFromFile(fileName, lf);
+      const tab = makeNewTab(untitledCounterRef.current++, {
+        name: fileName,
+        content: lf,
+        savedContent: lf,
+        language,
+        eol,
+        encoding: 'UTF-8',
+      });
+      tab.remote = {
+        profileId: profile.id,
+        profileName: profile.name,
+        protocol: profile.protocol,
+        host: profile.host,
+        port: profile.port,
+        username: profile.username,
+        remotePath,
+      };
+      setTabs((prev) => [...prev, tab]);
+      setActiveTabId(tab.id);
+      setFocusedPane('primary');
+      notify(`Aberto via ${profile.protocol.toUpperCase()}: ${remotePath}`, 'success');
+    },
+    [tabs, notify]
+  );
+
   const saveTab = useCallback(
-    (tab: EditorTab) => {
+    async (tab: EditorTab) => {
+      if (tab.remote) {
+        const creds = ftpCredentialsByProfile[tab.remote.profileId];
+        if (!creds) {
+          setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'ftp' }));
+          notify(
+            `Reconecte ao perfil "${tab.remote.profileName}" no painel FTP/SFTP para salvar este arquivo.`,
+            'warning'
+          );
+          return;
+        }
+        const profile: FtpProfile = {
+          id: tab.remote.profileId,
+          name: tab.remote.profileName,
+          protocol: tab.remote.protocol,
+          host: tab.remote.host,
+          port: tab.remote.port,
+          username: tab.remote.username,
+          initialPath: '/',
+        };
+        try {
+          await ftpWrite(profile, creds, tab.remote.remotePath, tab.content);
+          updateTab(tab.id, { savedContent: tab.content });
+          notify(
+            `Enviado via ${tab.remote.protocol.toUpperCase()}: ${tab.remote.remotePath}`,
+            'success'
+          );
+        } catch (err) {
+          notify(
+            err instanceof Error ? err.message : 'Erro ao enviar arquivo para o servidor.',
+            'error'
+          );
+        }
+        return;
+      }
+
       downloadTextFile(tab.name, tab.content, tab.eol, tab.encoding);
       updateTab(tab.id, { savedContent: tab.content });
       notify(`Arquivo salvo/baixado: ${tab.name}`, 'success');
     },
-    [notify, updateTab]
+    [ftpCredentialsByProfile, notify, updateTab]
   );
 
   const handleSaveAll = useCallback(() => {
@@ -977,6 +1081,20 @@ export default function App() {
             },
             onToggleMacroRecord: toggleMacroRecord,
             onPlayMacro: playMacro,
+            onOpenFtp: () =>
+              setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'ftp' })),
+            onDownloadDeb: () => {
+              downloadDebPackage().then((res) => {
+                if (res.ok) {
+                  notify(
+                    `Pacote .deb baixado (${Math.round(res.sizeBytes / 1024)} KB · verificado).`,
+                    'success'
+                  );
+                } else {
+                  notify(res.reason, 'error');
+                }
+              });
+            },
             onOpenShortcuts: () => setDialog('shortcuts'),
             onOpenAbout: () => setDialog('about'),
           }}
@@ -1003,6 +1121,13 @@ export default function App() {
           onToggleWordWrap={() => handleToggleSetting('wordWrap')}
           onToggleWhitespace={() => handleToggleSetting('showWhitespace')}
           onToggleSidebar={() => handleToggleSetting('showSidebar')}
+          onToggleFtp={() =>
+            setSettings((s) =>
+              s.showSidebar && s.sidebarTab === 'ftp'
+                ? { ...s, showSidebar: false }
+                : { ...s, showSidebar: true, sidebarTab: 'ftp' }
+            )
+          }
           onToggleMinimap={() => handleToggleSetting('showMinimap')}
           onToggleSplit={handleToggleSplit}
           onOpenDiff={() => {
@@ -1037,8 +1162,9 @@ export default function App() {
 
       {/* Main workspace: Sidebar + Editor(s) + Document Map */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {!focusMode && settings.showSidebar && (
+        {!focusMode && (
           <Sidebar
+            isOpen={settings.showSidebar}
             activePanel={settings.sidebarTab}
             tabs={tabs}
             activeTab={activeTab}
@@ -1047,7 +1173,11 @@ export default function App() {
             lastSearchQuery={lastSearchQuery}
             recentNames={recentNames}
             onChangePanel={(sidebarTab: SidebarTab) =>
-              setSettings((s) => ({ ...s, sidebarTab }))
+              setSettings((s) =>
+                s.showSidebar && s.sidebarTab === sidebarTab
+                  ? { ...s, showSidebar: false }
+                  : { ...s, showSidebar: true, sidebarTab }
+              )
             }
             onCloseSidebar={() => setSettings((s) => ({ ...s, showSidebar: false }))}
             onSelectTab={(id) => {
@@ -1064,6 +1194,14 @@ export default function App() {
               setSearchMatches([]);
               setLastSearchQuery('');
             }}
+            ftpProfiles={ftpProfiles}
+            connectedFtpProfile={connectedFtpProfile}
+            ftpCredentialsByProfile={ftpCredentialsByProfile}
+            onSaveFtpProfiles={handleSaveFtpProfiles}
+            onFtpConnect={handleFtpConnect}
+            onFtpDisconnect={handleFtpDisconnect}
+            onOpenRemoteFile={handleOpenRemoteFile}
+            onNotify={notify}
           />
         )}
 

@@ -3,6 +3,7 @@ import { Check, Copy, RefreshCw, X } from 'lucide-react';
 import { EditorTab } from '../types/editor';
 import { countWords, generateUuid, sha256Hex } from '../utils/textTransforms';
 import { getLanguageMeta } from '../utils/languages';
+import { downloadDebPackage } from '../utils/debDownload';
 
 interface ModalShellProps {
   title: string;
@@ -221,6 +222,7 @@ export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
     ['Ctrl + F / Ctrl + H', 'Localizar / Substituir'],
     ['Ctrl + Shift + F', 'Localizar em todas as abas'],
     ['Ctrl + G', 'Ir para linha específica'],
+    ['Ctrl + Espaço', 'Abrir sugestões de autocompletar'],
     ['Ctrl + D', 'Selecionar próxima ocorrência (multi-cursor)'],
     ['Alt + Clique', 'Adicionar múltiplos cursores'],
     ['Alt + Arrastar', 'Seleção retangular / em coluna'],
@@ -259,65 +261,92 @@ export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   );
 };
 
-export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <ModalShell title="Sobre o NotepadLX" onClose={onClose} width="max-w-md">
-    <div className="space-y-3 leading-relaxed">
-      <div className="flex items-center gap-3">
-        <div
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-white"
-          style={{ backgroundColor: 'var(--npp-accent)' }}
-        >
-          <span className="font-mono text-base font-bold">LX</span>
-        </div>
-        <div>
-          <div className="text-sm font-semibold">NotepadLX 1.0.0</div>
-          <div className="text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
-            Editor de código inspirado no Notepad++ para Linux
+export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const [dlState, setDlState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
+  const [dlMessage, setDlMessage] = useState<string>('');
+
+  const handleDownload = async () => {
+    setDlState('loading');
+    setDlMessage('');
+    const result = await downloadDebPackage();
+    if (result.ok) {
+      setDlState('ok');
+      setDlMessage(`Download válido (${Math.round(result.sizeBytes / 1024)} KB · assinatura Debian verificada).`);
+    } else {
+      setDlState('error');
+      setDlMessage(result.reason);
+    }
+  };
+
+  return (
+    <ModalShell title="Sobre o NotepadLX" onClose={onClose} width="max-w-md">
+      <div className="space-y-3 leading-relaxed">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-white"
+            style={{ backgroundColor: 'var(--npp-accent)' }}
+          >
+            <span className="font-mono text-base font-bold">LX</span>
+          </div>
+          <div>
+            <div className="text-sm font-semibold">NotepadLX 1.2.1</div>
+            <div className="text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
+              Editor de código inspirado no Notepad++ para Linux (com FTP/SFTP e Autocompletar)
+            </div>
           </div>
         </div>
-      </div>
 
-      <p style={{ color: 'var(--npp-text-muted)' }}>
-        Projetado para oferecer a mesma agilidade do Notepad++ em ambientes Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch e derivados), com abas persistentes, conversão direta LF/CRLF, comparação de arquivos, lista de funções e suporte a macros.
-      </p>
+        <p style={{ color: 'var(--npp-text-muted)' }}>
+          Projetado para oferecer a mesma agilidade do Notepad++ em ambientes Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch e derivados), com abas persistentes, conversão direta LF/CRLF, comparação de arquivos, lista de funções e suporte a macros.
+        </p>
 
-      <div
-        className="space-y-2 rounded border p-3"
-        style={{
-          backgroundColor: 'var(--npp-surface)',
-          borderColor: 'var(--npp-border-subtle)',
-        }}
-      >
-        <div className="font-semibold">Instalar pacote .deb (Debian / Ubuntu)</div>
-        <a
-          href="/downloads/notepadlx_1.0.0_all.deb"
-          download="notepadlx_1.0.0_all.deb"
-          className="inline-flex items-center gap-2 rounded px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90"
-          style={{ backgroundColor: 'var(--npp-accent)' }}
-        >
-          Baixar notepadlx_1.0.0_all.deb
-        </a>
         <div
-          className="rounded border px-2.5 py-1.5 font-mono text-[11px] select-text"
+          className="space-y-2 rounded border p-3"
           style={{
-            backgroundColor: 'var(--npp-bg)',
-            borderColor: 'var(--npp-border)',
+            backgroundColor: 'var(--npp-surface)',
+            borderColor: 'var(--npp-border-subtle)',
           }}
         >
-          sudo apt install ./notepadlx_1.0.0_all.deb
+          <div className="font-semibold">Instalar pacote .deb (Debian / Ubuntu)</div>
+          <button
+            type="button"
+            disabled={dlState === 'loading'}
+            onClick={handleDownload}
+            className="inline-flex items-center gap-2 rounded px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+            style={{ backgroundColor: 'var(--npp-accent)' }}
+          >
+            {dlState === 'loading' ? 'Verificando pacote...' : 'Baixar notepadlx_1.2.1_all.deb'}
+          </button>
+          {dlMessage && (
+            <p
+              className="text-[11px]"
+              style={{ color: dlState === 'error' ? 'var(--npp-dirty)' : 'var(--npp-accent)' }}
+            >
+              {dlMessage}
+            </p>
+          )}
+          <div
+            className="rounded border px-2.5 py-1.5 font-mono text-[11px] select-text"
+            style={{
+              backgroundColor: 'var(--npp-bg)',
+              borderColor: 'var(--npp-border)',
+            }}
+          >
+            apt install /home/usuario/Downloads/notepadlx_1.2.1_all.deb
+          </div>
+          <p className="text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
+            Já inclui o servidor local para FTP, FTPS e SFTP funcionando direto pelo menu de aplicativos ou com{' '}
+            <span className="font-mono">notepadlx arquivo.sh</span>.
+          </p>
         </div>
-        <p className="text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
-          Após instalar, abra pelo menu de aplicativos ou execute{' '}
-          <span className="font-mono">notepadlx arquivo.sh</span> no terminal.
+
+        <p className="text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
+          Todas as suas abas e configurações ficam salvas localmente. Nenhum texto é enviado para servidores externos.
         </p>
       </div>
-
-      <p className="text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
-        Todas as suas abas e configurações ficam salvas localmente. Nenhum texto é enviado para servidores externos.
-      </p>
-    </div>
-  </ModalShell>
-);
+    </ModalShell>
+  );
+};
 
 export const RenameTabModal: React.FC<{
   initialName: string;

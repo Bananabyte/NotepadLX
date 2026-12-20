@@ -6,18 +6,23 @@ import {
   Files,
   FolderOpen,
   Search,
+  Server,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   EditorTab,
+  FtpCredentials,
+  FtpProfile,
   FunctionSymbol,
   SearchMatch,
   SidebarTab,
 } from '../types/editor';
 import { getLanguageMeta } from '../utils/languages';
+import { FtpPanel } from './FtpPanel';
 
 interface SidebarProps {
+  isOpen: boolean;
   activePanel: SidebarTab;
   tabs: EditorTab[];
   activeTab: EditorTab;
@@ -35,9 +40,18 @@ interface SidebarProps {
   onRemoveBookmark: (line: number) => void;
   onClearBookmarks: () => void;
   onClearSearch: () => void;
+  ftpProfiles: FtpProfile[];
+  connectedFtpProfile: FtpProfile | null;
+  ftpCredentialsByProfile: Record<string, FtpCredentials>;
+  onSaveFtpProfiles: (next: FtpProfile[]) => void;
+  onFtpConnect: (profile: FtpProfile, creds: FtpCredentials) => void;
+  onFtpDisconnect: () => void;
+  onOpenRemoteFile: (profile: FtpProfile, remotePath: string, content: string) => void;
+  onNotify: (text: string, tone?: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  isOpen,
   activePanel,
   tabs,
   activeTab,
@@ -55,6 +69,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRemoveBookmark,
   onClearBookmarks,
   onClearSearch,
+  ftpProfiles,
+  connectedFtpProfile,
+  ftpCredentialsByProfile,
+  onSaveFtpProfiles,
+  onFtpConnect,
+  onFtpDisconnect,
+  onOpenRemoteFile,
+  onNotify,
 }) => {
   const [filterText, setFilterText] = useState('');
 
@@ -85,8 +107,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return Array.from(map.values());
   }, [searchMatches]);
 
-  const railButtons: Array<{ id: SidebarTab; title: string; icon: React.ReactNode; count?: number }> = [
+  const railButtons: Array<{ id: SidebarTab; title: string; icon: React.ReactNode; count?: number; connected?: boolean }> = [
     { id: 'files', title: 'Abas e Arquivos', icon: <Files className="h-4 w-4" /> },
+    { id: 'ftp', title: 'FTP / SFTP (NppFTP)', icon: <Server className="h-4 w-4" />, connected: Boolean(connectedFtpProfile) },
     { id: 'functions', title: 'Lista de Funções', icon: <Braces className="h-4 w-4" />, count: functions.length || undefined },
     { id: 'bookmarks', title: 'Marcadores', icon: <Bookmark className="h-4 w-4" />, count: bookmarkEntries.length || undefined },
     { id: 'search', title: 'Resultados da Busca', icon: <Search className="h-4 w-4" />, count: searchMatches.length || undefined },
@@ -95,11 +118,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const panelTitle =
     activePanel === 'files'
       ? 'Explorador de Abas'
-      : activePanel === 'functions'
-        ? 'Lista de Funções'
-        : activePanel === 'bookmarks'
-          ? 'Marcadores'
-          : 'Resultados da Busca';
+      : activePanel === 'ftp'
+        ? 'FTP / SFTP'
+        : activePanel === 'functions'
+          ? 'Lista de Funções'
+          : activePanel === 'bookmarks'
+            ? 'Marcadores'
+            : 'Resultados da Busca';
 
   return (
     <aside
@@ -118,13 +143,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         }}
       >
         {railButtons.map((btn) => {
-          const active = activePanel === btn.id;
+          const active = isOpen && activePanel === btn.id;
           return (
             <button
               key={btn.id}
               type="button"
-              title={btn.title}
+              title={active ? `Ocultar ${btn.title}` : btn.title}
               aria-label={btn.title}
+              aria-pressed={active}
               onClick={() => onChangePanel(btn.id)}
               className="relative flex h-8 w-8 items-center justify-center rounded transition-colors duration-100"
               style={{
@@ -133,7 +159,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
             >
               {btn.icon}
-              {btn.count !== undefined && (
+              {btn.connected && (
+                <span
+                  className="absolute right-1 top-1 h-2 w-2 rounded-full"
+                  style={{ backgroundColor: 'var(--npp-accent)' }}
+                  title="Conectado ao servidor remoto"
+                />
+              )}
+              {btn.count !== undefined && !btn.connected && (
                 <span
                   className="absolute right-0.5 top-0.5 flex h-3 min-w-3 items-center justify-center rounded-full px-0.5 font-mono text-[8px] font-semibold tabular-nums text-white"
                   style={{ backgroundColor: 'var(--npp-accent)' }}
@@ -146,7 +179,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </div>
 
-      {/* Panel body */}
+      {/* Panel body (shown only when an icon is active) */}
+      {isOpen && (
       <div className="flex w-56 flex-col overflow-hidden">
         <div
           className="flex h-8 shrink-0 items-center justify-between border-b px-3 text-[11px] font-semibold"
@@ -379,6 +413,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
+          {activePanel === 'ftp' && (
+            <FtpPanel
+              profiles={ftpProfiles}
+              connectedProfile={connectedFtpProfile}
+              credentialsByProfile={ftpCredentialsByProfile}
+              onSaveProfiles={onSaveFtpProfiles}
+              onConnect={onFtpConnect}
+              onDisconnect={onFtpDisconnect}
+              onOpenRemoteFile={onOpenRemoteFile}
+              onNotify={onNotify}
+            />
+          )}
+
           {activePanel === 'search' && (
             <div className="space-y-2">
               <div className="flex items-center justify-between px-1">
@@ -442,6 +489,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
       </div>
+      )}
     </aside>
   );
 };

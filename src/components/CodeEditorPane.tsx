@@ -76,6 +76,7 @@ import {
 import { getLanguageExtension } from '../utils/languages';
 import { getEditorThemeExtension } from '../utils/themes';
 import { countWords } from '../utils/textTransforms';
+import { createNotepadAutocompleteSource } from '../utils/autocomplete';
 
 export interface EditorPaneHandle {
   focus: () => void;
@@ -244,6 +245,7 @@ export const CodeEditorPane = forwardRef<EditorPaneHandle, CodeEditorPaneProps>(
       indent: new Compartment(),
       readOnly: new Compartment(),
       closeBrackets: new Compartment(),
+      autocomplete: new Compartment(),
     });
 
     const emitStats = (view: EditorView) => {
@@ -307,7 +309,19 @@ export const CodeEditorPane = forwardRef<EditorPaneHandle, CodeEditorPaneProps>(
           crosshairCursor(),
           highlightSelectionMatches(),
           search({ top: false }),
-          autocompletion(),
+          c.autocomplete.of(
+            settings.autocomplete
+              ? [
+                  autocompletion({
+                    activateOnTyping: true,
+                    maxRenderedOptions: 18,
+                  }),
+                  EditorState.languageData.of(() => [
+                    { autocomplete: createNotepadAutocompleteSource(tab.language) },
+                  ]),
+                ]
+              : []
+          ),
           c.closeBrackets.of(settings.autoCloseBrackets ? closeBrackets() : []),
           c.lineNumbers.of(settings.showLineNumbers ? lineNumbers() : []),
           c.fold.of(settings.codeFolding ? foldGutter() : []),
@@ -500,6 +514,25 @@ export const CodeEditorPane = forwardRef<EditorPaneHandle, CodeEditorPaneProps>(
         ),
       });
     }, [settings.autoCloseBrackets]);
+
+    // Reconfigure autocomplete
+    useEffect(() => {
+      viewRef.current?.dispatch({
+        effects: compartments.current.autocomplete.reconfigure(
+          settings.autocomplete
+            ? [
+                autocompletion({
+                  activateOnTyping: true,
+                  maxRenderedOptions: 18,
+                }),
+                EditorState.languageData.of(() => [
+                  { autocomplete: createNotepadAutocompleteSource(tab.language) },
+                ]),
+              ]
+            : []
+        ),
+      });
+    }, [settings.autocomplete, tab.language]);
 
     // Reconfigure indent
     useEffect(() => {

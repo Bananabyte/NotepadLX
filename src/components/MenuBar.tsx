@@ -69,6 +69,8 @@ export interface MenuBarActions {
   onExportHtml: () => void;
   onToggleMacroRecord: () => void;
   onPlayMacro: () => void;
+  onOpenFtp: () => void;
+  onDownloadDeb: () => void;
   onOpenShortcuts: () => void;
   onOpenAbout: () => void;
 }
@@ -211,6 +213,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         { label: 'Mostrar espaços e EOL (¶)', checked: settings.showWhitespace, onClick: () => actions.onToggleSetting('showWhitespace') },
         { label: 'Números de linha', checked: settings.showLineNumbers, onClick: () => actions.onToggleSetting('showLineNumbers') },
         { label: 'Dobramento de código', checked: settings.codeFolding, onClick: () => actions.onToggleSetting('codeFolding') },
+        { label: 'Autocompletar', shortcut: 'Ctrl+Espaço', checked: settings.autocomplete, onClick: () => actions.onToggleSetting('autocomplete') },
         { label: 'Destacar linha ativa', checked: settings.highlightActiveLine, onClick: () => actions.onToggleSetting('highlightActiveLine') },
         { separator: true },
         { label: 'Aumentar zoom', shortcut: 'Ctrl++', onClick: actions.onZoomIn },
@@ -266,6 +269,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         { label: 'Decodificar URL', onClick: actions.onUrlDecode },
         { separator: true },
         { label: 'Comparar duas abas (Diff)...', onClick: actions.onOpenDiff },
+        { label: 'FTP / SFTP (NppFTP)...', onClick: actions.onOpenFtp },
         { label: 'Estatísticas do documento...', onClick: actions.onOpenStats },
         { label: 'Gerador SHA-256 / UUID...', onClick: actions.onOpenHashUuid },
         { label: 'Exportar como HTML...', onClick: actions.onExportHtml },
@@ -288,14 +292,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         { label: 'Atalhos de teclado...', onClick: actions.onOpenShortcuts },
         {
           label: 'Baixar pacote .deb (Linux)',
-          onClick: () => {
-            const link = document.createElement('a');
-            link.href = '/downloads/notepadlx_1.0.0_all.deb';
-            link.download = 'notepadlx_1.0.0_all.deb';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-          },
+          onClick: actions.onDownloadDeb,
         },
         { separator: true },
         { label: 'Sobre e instalação no Linux...', onClick: actions.onOpenAbout },

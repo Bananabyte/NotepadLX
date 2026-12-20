@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: EditorSettings = {
   bracketMatching: true,
   codeFolding: true,
   autoCloseBrackets: true,
+  autocomplete: true,
 };
 
 export const INITIAL_TABS: EditorTab[] = [
