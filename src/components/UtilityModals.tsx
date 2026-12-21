@@ -291,12 +291,11 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     <ModalShell title={t.modals.aboutTitle} onClose={onClose} width="max-w-md">
       <div className="space-y-3 leading-relaxed">
         <div className="flex items-center gap-3">
-          <div
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-white"
-            style={{ backgroundColor: 'var(--npp-accent)' }}
-          >
-            <span className="font-mono text-base font-bold">LX</span>
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="NotepadLX"
+            className="h-10 w-10 shrink-0 object-contain"
+          />
           <div>
             <div className="text-sm font-semibold">NotepadLX 1.3.0</div>
             <div className="text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>

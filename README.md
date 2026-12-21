@@ -1,6 +1,6 @@
 
 <p align="center">
-  <img src="LogoH_NotepadLX.svg" alt="NotepadLX" width="400">
+  <img src="docs/logo-horizontal.svg" alt="NotepadLX" width="400">
 </p>
 <p align="center">
   <img src="https://img.shields.io/badge/version-v1.3.0-f59e0b?style=flat-square" alt="Version v1.3.0">
@@ -10,7 +10,7 @@
 </p>
 
 
-<sub>**Version `1.3.0`** · [Português (BR)](./README.pt-BR.md) · [Changelog](./CHANGELOG.md) </sub>
+<sub>**Version `1.3.0`** · [Português (BR)](./docs/README.pt-BR.md) · [Changelog](./docs/CHANGELOG.md) </sub>
 
 A lightweight, **Notepad++-inspired** code and text editor built for **Linux** (packaged as a ready-to-install `.deb` for Debian, Ubuntu, Linux Mint, Pop!_OS, and derivatives) and direct browser use.
 
@@ -259,10 +259,16 @@ git push origin v1.3.0
 .
 ├── .github/workflows/
 │   └── release-deb.yml          # GitHub Actions workflow to build & release the .deb
+├── docs/
+│   ├── CHANGELOG.md             # Release history
+│   ├── README.pt-BR.md          # Documentation in Portuguese (BR)
+│   ├── favicon.svg              # Source app icon
+│   └── logo-horizontal.svg      # Horizontal logo for documentation
 ├── packaging/deb/
 │   ├── build-deb.sh             # Debian package builder script
 │   └── notepadlx-launcher.py    # Desktop launcher & local server wrapper
 ├── public/
+│   ├── favicon.svg              # Web & desktop app icon
 │   └── downloads/               # Built .deb package location
 ├── server.ts                    # Express server + real FTP/FTPS/SFTP backend
 └── src/

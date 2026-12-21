@@ -333,17 +333,14 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           className="mr-2 flex shrink-0 items-center gap-1.5 pr-2 font-semibold tracking-tight whitespace-nowrap"
           style={{ borderRight: '1px solid var(--npp-border)' }}
         >
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
+          <img
+            src="/favicon.svg"
+            alt=""
+            width={18}
+            height={16}
             aria-hidden="true"
-            className="shrink-0"
-          >
-            <rect x="3" y="3" width="18" height="18" rx="4" fill="var(--npp-accent)" />
-            <path d="M8 8v8l4-5 4 5V8" stroke="#ffffff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+            className="shrink-0 object-contain"
+          />
           <span>NotepadLX</span>
         </div>
 

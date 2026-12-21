@@ -1,6 +1,6 @@
 # NotepadLX
 
-**Versão `1.3.0`** · [English](./README.md) · [Changelog](./CHANGELOG.md)
+**Versão `1.3.0`** · [English](../README.md) · [Changelog](./CHANGELOG.md)
 
 Editor de código e texto leve inspirado no **Notepad++**, desenvolvido para **Linux** (com pacote `.deb` pronto para Debian, Ubuntu, Linux Mint, Pop!_OS e derivadas) e uso direto no navegador.
 
