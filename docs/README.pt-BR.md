@@ -4,6 +4,10 @@
 
 Editor de código e texto leve inspirado no **Notepad++**, desenvolvido para **Linux** (com pacote `.deb` pronto para Debian, Ubuntu, Linux Mint, Pop!_OS e derivadas) e uso direto no navegador.
 
+<p align="center">
+  <img src="./notepadLX.png" alt="Captura de tela do NotepadLX" width="900">
+</p>
+
 ---
 
 ## Recursos

@@ -14,6 +14,10 @@
 
 A lightweight, **Notepad++-inspired** code and text editor built for **Linux** (packaged as a ready-to-install `.deb` for Debian, Ubuntu, Linux Mint, Pop!_OS, and derivatives) and direct browser use.
 
+<p align="center">
+  <img src="docs/notepadLX.png" alt="NotepadLX screenshot" width="900">
+</p>
+
 ---
 
 ## Table of Contents
@@ -263,7 +267,8 @@ git push origin v1.3.0
 │   ├── CHANGELOG.md             # Release history
 │   ├── README.pt-BR.md          # Documentation in Portuguese (BR)
 │   ├── favicon.svg              # Source app icon
-│   └── logo-horizontal.svg      # Horizontal logo for documentation
+│   ├── logo-horizontal.svg      # Horizontal logo for documentation
+│   └── notepadLX.png            # Application screenshot
 ├── packaging/deb/
 │   ├── build-deb.sh             # Debian package builder script
 │   └── notepadlx-launcher.py    # Desktop launcher & local server wrapper
