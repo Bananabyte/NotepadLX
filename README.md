@@ -9,12 +9,12 @@
   <img src="https://img.shields.io/badge/License-Apache_2.0-D22128?style=flat-square" alt="License Apache 2.0">
 </p>
 
-
+<p align="center">
 <sub>**Version `1.3.0`** · [Português (BR)](./docs/README.pt-BR.md) · [Changelog](./docs/CHANGELOG.md) </sub>
 
 A lightweight, **Notepad++-inspired** code and text editor built for **Linux** (packaged as a ready-to-install `.deb` for Debian, Ubuntu, Linux Mint, Pop!_OS, and derivatives) and direct browser use.
 
-<p align="center">
+
   <img src="docs/notepadLX.png" alt="NotepadLX screenshot" width="900">
 </p>
 
