@@ -19,7 +19,7 @@
 
 
 <p align="center">
-A lightweight, <b>Notepad++-inspired</b> code and text editor built for <b>Linux</b> (packaged as a ready-to-install `.deb` for Debian, Ubuntu, Linux Mint, Pop!_OS, and derivatives) and direct browser use.
+A lightweight, <b>Notepad++-inspired</b> code and text editor built for <b>Linux</b> (packaged as a ready-to-install `.deb` <br>for Debian, Ubuntu, Linux Mint, Pop!_OS, and derivatives) and direct browser use.
 </p>
 <p align="center">
   <img src="docs/notepadLX.png" alt="NotepadLX screenshot" width="900">
