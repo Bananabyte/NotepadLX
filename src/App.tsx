@@ -53,6 +53,12 @@ import {
 } from './utils/storage';
 import { downloadDebPackage } from './utils/debDownload';
 import {
+  LocalFileHandle,
+  openFilesWithPicker,
+  saveFileWithPicker,
+  writeToFileHandle,
+} from './utils/fileSystem';
+import {
   ftpWrite,
   loadFtpProfiles,
   saveFtpProfiles,
@@ -149,6 +155,7 @@ export default function App() {
   const primaryEditorRef = useRef<EditorPaneHandle>(null);
   const secondaryEditorRef = useRef<EditorPaneHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileHandlesRef = useRef<Map<string, LocalFileHandle>>(new Map());
   const untitledCounterRef = useRef(1);
   const toastIdRef = useRef(1);
 
@@ -276,27 +283,31 @@ export default function App() {
   }, [notify, t, fmt]);
 
   const handleFilesList = useCallback(
-    async (fileList: FileList | File[]) => {
+    async (fileList: FileList | File[], handles?: Array<LocalFileHandle | undefined>) => {
       const files = Array.from(fileList);
       if (files.length === 0) return;
 
       const created: EditorTab[] = [];
-      for (const file of files) {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
         try {
           const raw = await file.text();
           const eol = detectEol(raw);
           const lf = normalizeToLf(raw);
           const lang = detectLanguageFromFile(file.name, lf);
-          created.push(
-            makeNewTab(untitledCounterRef.current++, {
-              name: file.name,
-              content: lf,
-              savedContent: lf,
-              language: lang,
-              eol,
-              encoding: 'UTF-8',
-            })
-          );
+          const tab = makeNewTab(untitledCounterRef.current++, {
+            name: file.name,
+            content: lf,
+            savedContent: lf,
+            language: lang,
+            eol,
+            encoding: 'UTF-8',
+          });
+          const handle = handles?.[i];
+          if (handle) {
+            fileHandlesRef.current.set(tab.id, handle);
+          }
+          created.push(tab);
         } catch {
           notify(fmt(t.app.cannotReadFile, { name: file.name }), 'error');
         }
@@ -320,9 +331,18 @@ export default function App() {
     [notify, t, fmt]
   );
 
-  const handleOpenFiles = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
+  const handleOpenFiles = useCallback(async () => {
+    const result = await openFilesWithPicker();
+    if (result.status === 'cancelled') return;
+    if (result.status === 'unsupported') {
+      fileInputRef.current?.click();
+      return;
+    }
+    await handleFilesList(
+      result.entries.map((e) => e.file),
+      result.entries.map((e) => e.handle)
+    );
+  }, [handleFilesList]);
 
   const handleSaveFtpProfiles = useCallback((next: FtpProfile[]) => {
     setFtpProfiles(next);
@@ -378,14 +398,47 @@ export default function App() {
     [tabs, notify, t, fmt]
   );
 
+  const saveTabAs = useCallback(
+    async (tab: EditorTab): Promise<boolean> => {
+      const result = await saveFileWithPicker(tab.name, tab.content, tab.eol, tab.encoding);
+      if (result.status === 'cancelled') return false;
+      if (result.status === 'error') {
+        notify(fmt(t.app.saveError, { name: tab.name }), 'error');
+        return false;
+      }
+      if (result.status === 'unsupported') {
+        downloadTextFile(tab.name, tab.content, tab.eol, tab.encoding);
+        if (!tab.remote) {
+          updateTab(tab.id, { savedContent: tab.content });
+        }
+        notify(fmt(t.app.savedFile, { name: tab.name }), 'success');
+        return true;
+      }
+
+      if (!tab.remote) {
+        fileHandlesRef.current.set(tab.id, result.handle);
+        const lang = detectLanguageFromFile(result.name, tab.content);
+        updateTab(tab.id, {
+          name: result.name,
+          language: lang,
+          savedContent: tab.content,
+        });
+      }
+      setRecentNames((prev) => Array.from(new Set([result.name, ...prev])).slice(0, 12));
+      notify(fmt(t.app.savedToDisk, { name: result.name }), 'success');
+      return true;
+    },
+    [notify, updateTab, t, fmt]
+  );
+
   const saveTab = useCallback(
-    async (tab: EditorTab) => {
+    async (tab: EditorTab): Promise<boolean> => {
       if (tab.remote) {
         const creds = ftpCredentialsByProfile[tab.remote.profileId];
         if (!creds) {
           setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'ftp' }));
           notify(fmt(t.app.reconnectFtp, { name: tab.remote.profileName }), 'warning');
-          return;
+          return false;
         }
         const profile: FtpProfile = {
           id: tab.remote.profileId,
@@ -403,37 +456,77 @@ export default function App() {
             fmt(t.app.uploadedRemote, { protocol: tab.remote.protocol.toUpperCase(), path: tab.remote.remotePath }),
             'success'
           );
+          return true;
         } catch (err) {
           notify(err instanceof Error ? err.message : t.app.uploadError, 'error');
+          return false;
         }
-        return;
+      }
+
+      const existingHandle = fileHandlesRef.current.get(tab.id);
+      if (existingHandle) {
+        try {
+          const granted = await writeToFileHandle(existingHandle, tab.content, tab.eol, tab.encoding);
+          if (granted) {
+            updateTab(tab.id, { savedContent: tab.content });
+            notify(fmt(t.app.savedToDisk, { name: existingHandle.name }), 'success');
+            return true;
+          }
+        } catch {
+          // Handle invalidated or removed — fall through to save picker
+          fileHandlesRef.current.delete(tab.id);
+        }
+      }
+
+      const picked = await saveFileWithPicker(tab.name, tab.content, tab.eol, tab.encoding);
+      if (picked.status === 'cancelled') return false;
+      if (picked.status === 'saved') {
+        fileHandlesRef.current.set(tab.id, picked.handle);
+        const lang = detectLanguageFromFile(picked.name, tab.content);
+        updateTab(tab.id, {
+          name: picked.name,
+          language: lang,
+          savedContent: tab.content,
+        });
+        setRecentNames((prev) => Array.from(new Set([picked.name, ...prev])).slice(0, 12));
+        notify(fmt(t.app.savedToDisk, { name: picked.name }), 'success');
+        return true;
+      }
+      if (picked.status === 'error') {
+        notify(fmt(t.app.saveError, { name: tab.name }), 'error');
+        return false;
       }
 
       downloadTextFile(tab.name, tab.content, tab.eol, tab.encoding);
       updateTab(tab.id, { savedContent: tab.content });
       notify(fmt(t.app.savedFile, { name: tab.name }), 'success');
+      return true;
     },
     [ftpCredentialsByProfile, notify, updateTab, t, fmt]
   );
 
-  const handleSaveAll = useCallback(() => {
-    const dirty = tabs.filter((t) => t.content !== t.savedContent);
+  const handleSaveAll = useCallback(async () => {
+    const dirty = tabs.filter((tab) => tab.content !== tab.savedContent);
     if (dirty.length === 0) {
       notify(t.app.allAlreadySaved, 'info');
       return;
     }
-    dirty.forEach((tab) => {
-      downloadTextFile(tab.name, tab.content, tab.eol, tab.encoding);
-    });
-    setTabs((prev) => prev.map((tab) => ({ ...tab, savedContent: tab.content })));
-    notify(
-      fmt(dirty.length === 1 ? t.app.savedCountOne : t.app.savedCountMany, { count: dirty.length }),
-      'success'
-    );
-  }, [tabs, notify, t, fmt]);
+    let savedCount = 0;
+    for (const tab of dirty) {
+      const ok = await saveTab(tab);
+      if (ok) savedCount++;
+    }
+    if (savedCount > 1) {
+      notify(
+        fmt(savedCount === 1 ? t.app.savedCountOne : t.app.savedCountMany, { count: savedCount }),
+        'success'
+      );
+    }
+  }, [tabs, saveTab, notify, t, fmt]);
 
   const forceCloseTab = useCallback(
     (id: string) => {
+      fileHandlesRef.current.delete(id);
       setTabs((prev) => {
         if (prev.length === 1) {
           const fresh = makeNewTab(untitledCounterRef.current++, undefined, t.app.untitledPrefix);
@@ -494,6 +587,7 @@ export default function App() {
   );
 
   const handleCloseAll = useCallback(() => {
+    fileHandlesRef.current.clear();
     const fresh = makeNewTab(untitledCounterRef.current++, undefined, t.app.untitledPrefix);
     setTabs([fresh]);
     setActiveTabId(fresh.id);
@@ -975,12 +1069,15 @@ export default function App() {
           actions={{
             onNewTab: handleNewTab,
             onOpenFiles: handleOpenFiles,
-            onSave: () => saveTab(effectiveTab),
-            onSaveAs: () => {
-              setDialogTabId(effectiveTab.id);
-              setDialog('renameTab');
+            onSave: () => {
+              void saveTab(effectiveTab);
             },
-            onSaveAll: handleSaveAll,
+            onSaveAs: () => {
+              void saveTabAs(effectiveTab);
+            },
+            onSaveAll: () => {
+              void handleSaveAll();
+            },
             onReloadTab: () => {
               updateTab(effectiveTab.id, { content: effectiveTab.savedContent });
               notify(fmt(t.app.restoredTab, { name: effectiveTab.name }), 'info');
@@ -1438,10 +1535,12 @@ export default function App() {
       {dialog === 'confirmClose' && renameTarget && (
         <ConfirmCloseModal
           tabName={renameTarget.name}
-          onSaveAndClose={() => {
-            saveTab(renameTarget);
-            forceCloseTab(renameTarget.id);
-            setDialog(null);
+          onSaveAndClose={async () => {
+            const ok = await saveTab(renameTarget);
+            if (ok) {
+              forceCloseTab(renameTarget.id);
+              setDialog(null);
+            }
           }}
           onDiscard={() => {
             forceCloseTab(renameTarget.id);
