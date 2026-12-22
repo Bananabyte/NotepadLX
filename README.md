@@ -11,11 +11,13 @@
 
 <p align="center">
 <sub>**Version `1.3.0`** · [Português (BR)](./docs/README.pt-BR.md) · [Changelog](./docs/CHANGELOG.md) </sub>
+</p>
+<p align="center">
 A lightweight, **Notepad++-inspired** code and text editor built for **Linux** (packaged as a ready-to-install `.deb` for Debian, Ubuntu, Linux Mint, Pop!_OS, and derivatives) and direct browser use.
 </p>
-
-  <img align="center" src="docs/notepadLX.png" alt="NotepadLX screenshot" width="900">
-
+<p align="center">
+  <img src="docs/notepadLX.png" alt="NotepadLX screenshot" width="900">
+</p>
 
 ---
 
