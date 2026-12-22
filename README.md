@@ -10,14 +10,10 @@
 </p>
 
 <p align="center">
-<sub>**Version `1.3.0`** · [Português (BR)](./docs/README.pt-BR.md) · [Changelog](./docs/CHANGELOG.md) </sub>
-</p>
-
- <p>
     <sub>
-      <strong>English</strong> · <a href="docs/pt/README.md">Português (PT-BR)</a>
-      <a href="docs/en/USERSMANUAL.md">User Manual (EN)</a> · <a href="docs/pt/MANUAL_DO_USUARIO.md">Manual do Usuário (PT-BR)</a>
+      <strong>[English]</strong> · <a href="./docs/README.pt-BR.md">[Português (PT-BR)]</a> · <a href="./docs/CHANGELOG.md">[Changelog]</a> 
     </sub>  
+ </p>
 
 
 
