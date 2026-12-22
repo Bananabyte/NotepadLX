@@ -12,6 +12,16 @@
 <p align="center">
 <sub>**Version `1.3.0`** · [Português (BR)](./docs/README.pt-BR.md) · [Changelog](./docs/CHANGELOG.md) </sub>
 </p>
+
+ <p>
+    <sub>
+      <strong>English</strong> · <a href="docs/pt/README.md">Português (PT-BR)</a>
+      <a href="docs/en/USERSMANUAL.md">User Manual (EN)</a> · <a href="docs/pt/MANUAL_DO_USUARIO.md">Manual do Usuário (PT-BR)</a>
+    </sub>  
+
+
+
+
 <p align="center">
 A lightweight, **Notepad++-inspired** code and text editor built for **Linux** (packaged as a ready-to-install `.deb` for Debian, Ubuntu, Linux Mint, Pop!_OS, and derivatives) and direct browser use.
 </p>
