@@ -262,14 +262,18 @@ export default function App() {
   }, []);
 
   const handleToggleBookmarkLine = useCallback((tabId: string, line: number) => {
+    if (!Number.isInteger(line) || line < 1) return;
     setTabs((prev) =>
-      prev.map((t) => {
-        if (t.id !== tabId) return t;
-        const exists = t.bookmarks.includes(line);
+      prev.map((tab) => {
+        if (tab.id !== tabId) return tab;
+        const current = Array.isArray(tab.bookmarks)
+          ? tab.bookmarks.filter((l) => typeof l === 'number' && Number.isInteger(l) && l >= 1)
+          : [];
+        const exists = current.includes(line);
         const next = exists
-          ? t.bookmarks.filter((l) => l !== line)
-          : [...t.bookmarks, line].sort((a, b) => a - b);
-        return { ...t, bookmarks: next };
+          ? current.filter((l) => l !== line)
+          : [...current, line].sort((a, b) => a - b);
+        return { ...tab, bookmarks: next };
       })
     );
   }, []);
@@ -903,7 +907,10 @@ export default function App() {
   }, []);
 
   const handleNextBookmark = useCallback(() => {
-    const bms = [...effectiveTab.bookmarks].sort((a, b) => a - b);
+    const raw = Array.isArray(effectiveTab.bookmarks) ? effectiveTab.bookmarks : [];
+    const bms = raw
+      .filter((l) => typeof l === 'number' && Number.isInteger(l) && l >= 1)
+      .sort((a, b) => a - b);
     if (bms.length === 0) {
       notify(t.app.noBookmarksInTab, 'info');
       return;
@@ -942,13 +949,17 @@ export default function App() {
         setFocusMode((f) => !f);
         return;
       }
-      if (e.key === 'F2' && mod) {
+      if (e.key === 'F2' && mod && !e.altKey && !e.shiftKey) {
         e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
         handleToggleBookmarkLine(effectiveTab.id, cursorStats.line);
         return;
       }
-      if (e.key === 'F2' && !mod) {
+      if (e.key === 'F2' && !mod && !e.altKey && !e.shiftKey) {
         e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
         handleNextBookmark();
         return;
       }

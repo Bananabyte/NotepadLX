@@ -26,7 +26,13 @@ export function loadSession(): PersistedSession {
     const rawRecent = localStorage.getItem(STORAGE_KEYS.recentNames);
 
     const parsedTabs: EditorTab[] = rawTabs ? JSON.parse(rawTabs) : INITIAL_TABS;
-    const tabs = Array.isArray(parsedTabs) && parsedTabs.length > 0 ? parsedTabs : INITIAL_TABS;
+    const rawList = Array.isArray(parsedTabs) && parsedTabs.length > 0 ? parsedTabs : INITIAL_TABS;
+    const tabs: EditorTab[] = rawList.map((tab) => ({
+      ...tab,
+      bookmarks: Array.isArray(tab.bookmarks)
+        ? tab.bookmarks.filter((l): l is number => typeof l === 'number' && Number.isInteger(l) && l >= 1)
+        : [],
+    }));
 
     const settings: EditorSettings = rawSettings
       ? { ...DEFAULT_SETTINGS, ...JSON.parse(rawSettings) }

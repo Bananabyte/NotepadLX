@@ -394,5 +394,31 @@ const server = app.listen(PORT, '127.0.0.1', () => {
   console.log(`NOTEPADLX_READY http://127.0.0.1:${PORT}/`);
 });
 
-process.on('SIGTERM', () => server.close(() => process.exit(0)));
-process.on('SIGINT', () => server.close(() => process.exit(0)));
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  if (typeof server.closeAllConnections === 'function') {
+    server.closeAllConnections();
+  }
+  server.close(() => process.exit(0));
+  const timer = setTimeout(() => process.exit(0), 500);
+  timer.unref?.();
+}
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+process.on('SIGHUP', shutdown);
+
+// If the Python launcher is killed abruptly (SIGKILL), stop automatically so port 38471 is freed.
+const parentPid = Number(process.env.NOTEPADLX_PARENT_PID || 0);
+if (parentPid > 1) {
+  const watchdog = setInterval(() => {
+    try {
+      process.kill(parentPid, 0);
+    } catch {
+      shutdown();
+    }
+  }, 2000);
+  watchdog.unref?.();
+}

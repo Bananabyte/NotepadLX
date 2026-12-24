@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launcher nativo do NotepadLX 1.1.0 para Linux (.deb).
+"""Launcher nativo do NotepadLX 1.3.0 para Linux (.deb).
 
 Inicia o backend local Node.js (/opt/notepadlx/server/server.cjs) exclusivamente
 em 127.0.0.1 para oferecer o editor offline + suporte completo a FTP/FTPS/SFTP
@@ -9,6 +9,7 @@ Abre em janela dedicada Chromium/Chrome ou navegador padrão via xdg-open.
 
 from __future__ import annotations
 
+import atexit
 import functools
 import http.server
 import json
@@ -126,6 +127,37 @@ def find_chromium_binary() -> str | None:
     return None
 
 
+def pid_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def cleanup_stale_profile_locks(profile_dir: Path) -> None:
+    """Remove locks órfãos do Chromium se o processo dono não existir mais."""
+    lock_path = profile_dir / "SingletonLock"
+    if not lock_path.is_symlink() and not lock_path.exists():
+        return
+    try:
+        target = os.readlink(lock_path) if lock_path.is_symlink() else ""
+        pid_str = target.rsplit("-", 1)[-1]
+        owner_pid = int(pid_str) if pid_str.isdigit() else -1
+        if owner_pid > 0 and pid_is_alive(owner_pid):
+            return
+    except OSError:
+        pass
+    for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+        p = profile_dir / name
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def launch_ui(url: str, no_browser: bool, stop_cb) -> int:
     if no_browser:
         print(f"NotepadLX rodando em {url} (Ctrl+C para encerrar)")
@@ -140,6 +172,7 @@ def launch_ui(url: str, no_browser: bool, stop_cb) -> int:
     chromium = find_chromium_binary()
     if chromium:
         PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        cleanup_stale_profile_locks(PROFILE_DIR)
         cmd = [
             chromium,
             f"--app={url}",
@@ -205,6 +238,7 @@ def main() -> int:
         env["NOTEPADLX_PORT"] = str(port)
         env["NOTEPADLX_WEB_ROOT"] = str(WEB_ROOT)
         env["NOTEPADLX_INITIAL_FILES_JSON"] = files_json
+        env["NOTEPADLX_PARENT_PID"] = str(os.getpid())
         env.setdefault("ALLOW_PRIVATE_FTP_HOSTS", "true")
 
         node_proc = subprocess.Popen(
@@ -218,12 +252,13 @@ def main() -> int:
             if node_proc.poll() is None:
                 node_proc.terminate()
                 try:
-                    node_proc.wait(timeout=3)
+                    node_proc.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     node_proc.kill()
 
-        signal.signal(signal.SIGINT, lambda *_: (stop_node(), sys.exit(0)))
-        signal.signal(signal.SIGTERM, lambda *_: (stop_node(), sys.exit(0)))
+        atexit.register(stop_node)
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, lambda *_: (stop_node(), sys.exit(0)))
 
         if wait_for_port(port):
             return launch_ui(url, no_browser, stop_node)

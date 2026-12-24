@@ -7,6 +7,7 @@ import React, {
 import {
   Compartment,
   EditorState,
+  RangeSet,
   RangeSetBuilder,
   StateEffect,
   StateField,
@@ -115,10 +116,13 @@ interface CodeEditorPaneProps {
 }
 
 class BookmarkMarker extends GutterMarker {
+  eq(other: GutterMarker) {
+    return other instanceof BookmarkMarker;
+  }
   toDOM() {
     const el = document.createElement('span');
     el.className = 'cm-bookmark-marker';
-    el.title = 'Marcador (clique para remover)';
+    el.title = 'Marcador';
     return el;
   }
 }
@@ -126,11 +130,17 @@ class BookmarkMarker extends GutterMarker {
 const bookmarkMarkerInstance = new BookmarkMarker();
 const setBookmarksEffect = StateEffect.define<number[]>();
 
+function sanitizeBookmarkLines(lines: unknown, maxLines: number): number[] {
+  if (!Array.isArray(lines) || maxLines < 1) return [];
+  return Array.from(
+    new Set(lines.filter((l): l is number => typeof l === 'number' && Number.isInteger(l) && l >= 1 && l <= maxLines))
+  ).sort((a, b) => a - b);
+}
+
 function buildBookmarkSet(doc: EditorState['doc'], lines: number[]) {
+  const unique = sanitizeBookmarkLines(lines, doc.lines);
+  if (unique.length === 0) return RangeSet.empty;
   const builder = new RangeSetBuilder<GutterMarker>();
-  const unique = Array.from(new Set(lines))
-    .filter((l) => l >= 1 && l <= doc.lines)
-    .sort((a, b) => a - b);
   for (const lineNum of unique) {
     const line = doc.line(lineNum);
     builder.add(line.from, line.from, bookmarkMarkerInstance);
@@ -138,9 +148,9 @@ function buildBookmarkSet(doc: EditorState['doc'], lines: number[]) {
   return builder.finish();
 }
 
-const bookmarkField = StateField.define({
+const bookmarkField = StateField.define<RangeSet<GutterMarker>>({
   create() {
-    return buildBookmarkSet(EditorState.create({ doc: '' }).doc, []);
+    return RangeSet.empty;
   },
   update(set, tr) {
     set = set.map(tr.changes);
@@ -386,7 +396,11 @@ export const CodeEditorPane = forwardRef<EditorPaneHandle, CodeEditorPaneProps>(
         parent: containerRef.current,
       });
 
-      view.dispatch({ effects: setBookmarksEffect.of(tab.bookmarks) });
+      try {
+        view.dispatch({ effects: setBookmarksEffect.of(tab.bookmarks) });
+      } catch {
+        // Ignore invalid bookmark state on init
+      }
 
       const handleScroll = () => emitScroll(view);
       view.scrollDOM.addEventListener('scroll', handleScroll, { passive: true });
@@ -420,12 +434,25 @@ export const CodeEditorPane = forwardRef<EditorPaneHandle, CodeEditorPaneProps>(
         if (switchedTab) {
           view.scrollDOM.scrollTop = 0;
         }
+        emitStats(view);
+        emitScroll(view);
+      } else if (switchedTab) {
+        emitStats(view);
+        emitScroll(view);
       }
-      view.dispatch({ effects: setBookmarksEffect.of(tab.bookmarks) });
-      emitStats(view);
-      emitScroll(view);
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tab.id, tab.content, tab.bookmarks]);
+    }, [tab.id, tab.content]);
+
+    // Sync bookmarks independently to avoid redundant stats/scroll recomputations
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      try {
+        view.dispatch({ effects: setBookmarksEffect.of(tab.bookmarks) });
+      } catch {
+        // Ignore invalid bookmark state
+      }
+    }, [tab.id, tab.bookmarks]);
 
     // Reconfigure language
     useEffect(() => {
