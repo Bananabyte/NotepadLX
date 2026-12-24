@@ -22,7 +22,9 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 APP_VERSION = "1.3.0"
@@ -117,6 +119,19 @@ def wait_for_port(port: int, timeout_s: float = 6.0) -> bool:
                 return True
         time.sleep(0.1)
     return False
+
+
+def is_notepadlx_running(port: int, timeout_s: float = 0.8) -> bool:
+    """Verifica se já existe uma instância saudável do NotepadLX nesta porta."""
+    health_url = f"http://127.0.0.1:{port}/api/ftp/health"
+    try:
+        with urllib.request.urlopen(health_url, timeout=timeout_s) as resp:
+            if resp.status != 200:
+                return False
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            return bool(data.get("ok"))
+    except (OSError, ValueError, urllib.error.URLError):
+        return False
 
 
 def find_chromium_binary() -> str | None:
@@ -228,7 +243,32 @@ def main() -> int:
         print(f"Erro: diretório da aplicação não encontrado em {WEB_ROOT}", file=sys.stderr)
         return 1
 
-    files_json = json.dumps(read_cli_files(file_args), ensure_ascii=False)
+    files_list = read_cli_files(file_args)
+    files_json = json.dumps(files_list, ensure_ascii=False)
+
+    # Se o NotepadLX já está rodando em DEFAULT_PORT, reutilize o mesmo servidor
+    # (evita que o Chrome encaminhe uma URL de porta temporária que morre logo em seguida).
+    if not no_browser and is_notepadlx_running(DEFAULT_PORT):
+        existing_url = f"http://127.0.0.1:{DEFAULT_PORT}/"
+        chromium = find_chromium_binary()
+        if chromium:
+            PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+            cleanup_stale_profile_locks(PROFILE_DIR)
+            cmd = [
+                chromium,
+                f"--app={existing_url}",
+                f"--user-data-dir={PROFILE_DIR}",
+                "--class=notepadlx",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ]
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return 0
+        xdg = shutil.which("xdg-open")
+        if xdg:
+            subprocess.Popen([xdg, existing_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 0
+
     port = pick_port(DEFAULT_PORT)
     url = f"http://127.0.0.1:{port}/"
 
