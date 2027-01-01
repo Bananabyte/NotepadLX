@@ -16,11 +16,13 @@ import {
   FtpCredentials,
   FtpProfile,
   LanguageId,
+  LocalWorkspace,
   MacroActionType,
   RecordedMacro,
   SearchMatch,
   SidebarTab,
   ToastMessage,
+  WorkspaceNode,
 } from './types/editor';
 import { detectLanguageFromFile, extractFunctionSymbols, getLanguageMeta } from './utils/languages';
 import { isSchemeDark } from './utils/themes';
@@ -53,11 +55,26 @@ import {
 } from './utils/storage';
 import { downloadDebPackage } from './utils/debDownload';
 import {
+  createSubdirectoryOnDisk,
+  ensureDirectoryPermission,
+  LocalDirectoryHandle,
   LocalFileHandle,
+  openDirectoryWithPicker,
   openFilesWithPicker,
   saveFileWithPicker,
   writeToFileHandle,
 } from './utils/fileSystem';
+import {
+  baseName,
+  buildTreeFromLocalWorkspace,
+  buildWorkspaceFromFileList,
+  joinRelPath,
+  loadLocalWorkspaces,
+  parentRelPath,
+  sanitizeEntryName,
+  saveLocalWorkspaces,
+  scanDiskDirectory,
+} from './utils/workspace';
 import {
   ftpWrite,
   loadFtpProfiles,
@@ -67,6 +84,7 @@ import { MenuBar } from './components/MenuBar';
 import { Toolbar } from './components/Toolbar';
 import { TabBar } from './components/TabBar';
 import { Sidebar } from './components/Sidebar';
+import { ActiveWorkspaceKind } from './components/WorkspacePanel';
 import { CodeEditorPane, EditorPaneHandle } from './components/CodeEditorPane';
 import { DocumentMap } from './components/DocumentMap';
 import { FindOptions, FindReplaceModal } from './components/FindReplaceModal';
@@ -75,6 +93,7 @@ import { StatusBar } from './components/StatusBar';
 import {
   AboutModal,
   ConfirmCloseModal,
+  CreateWorkspaceModal,
   HashUuidModal,
   RenameTabModal,
   ShortcutsModal,
@@ -137,6 +156,16 @@ export default function App() {
     Record<string, FtpCredentials>
   >({});
 
+  // Workspace (directory) state: supports real disk folders and persistent local workspaces
+  const [localWorkspaces, setLocalWorkspaces] = useState<LocalWorkspace[]>(() => loadLocalWorkspaces());
+  const [activeWorkspace, setActiveWorkspace] = useState<{
+    id: string;
+    name: string;
+    kind: ActiveWorkspaceKind;
+  } | null>(null);
+  const [workspaceTree, setWorkspaceTree] = useState<WorkspaceNode[]>([]);
+  const [workspaceBusy, setWorkspaceBusy] = useState(false);
+
   const [cursorStats, setCursorStats] = useState<CursorStats>({
     line: 1,
     column: 1,
@@ -155,7 +184,12 @@ export default function App() {
   const primaryEditorRef = useRef<EditorPaneHandle>(null);
   const secondaryEditorRef = useRef<EditorPaneHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dirInputRef = useRef<HTMLInputElement>(null);
   const fileHandlesRef = useRef<Map<string, LocalFileHandle>>(new Map());
+  const diskRootHandleRef = useRef<LocalDirectoryHandle | null>(null);
+  const diskDirHandlesRef = useRef<Map<string, LocalDirectoryHandle>>(new Map());
+  const diskFileHandlesRef = useRef<Map<string, LocalFileHandle>>(new Map());
+  const readonlyFilesRef = useRef<Map<string, File>>(new Map());
   const untitledCounterRef = useRef(1);
   const toastIdRef = useRef(1);
 
@@ -248,6 +282,18 @@ export default function App() {
   useEffect(() => {
     saveRecentNames(recentNames);
   }, [recentNames]);
+
+  useEffect(() => {
+    saveLocalWorkspaces(localWorkspaces);
+  }, [localWorkspaces]);
+
+  useEffect(() => {
+    const el = dirInputRef.current;
+    if (el) {
+      el.setAttribute('webkitdirectory', '');
+      el.setAttribute('directory', '');
+    }
+  }, []);
 
   const updateTab = useCallback((id: string, patch: Partial<EditorTab>) => {
     setTabs((prev) =>
@@ -362,6 +408,518 @@ export default function App() {
     setConnectedFtpProfile(null);
   }, []);
 
+  const refreshDiskWorkspace = useCallback(async (overrideRoot?: LocalDirectoryHandle) => {
+    const root = overrideRoot ?? diskRootHandleRef.current;
+    if (!root) return;
+    setWorkspaceBusy(true);
+    try {
+      const scanned = await scanDiskDirectory(root);
+      diskRootHandleRef.current = root;
+      diskDirHandlesRef.current = scanned.dirHandles;
+      diskFileHandlesRef.current = scanned.fileHandles;
+      setWorkspaceTree(scanned.tree);
+    } catch {
+      notify(t.workspace.operationFailed, 'error');
+    } finally {
+      setWorkspaceBusy(false);
+    }
+  }, [notify, t.workspace.operationFailed]);
+
+  const handleOpenWorkspace = useCallback(async () => {
+    const result = await openDirectoryWithPicker('readwrite');
+    if (result.status === 'cancelled') return;
+    if (result.status === 'unsupported') {
+      dirInputRef.current?.click();
+      return;
+    }
+    if (result.status === 'error') {
+      notify(result.message || t.workspace.operationFailed, 'error');
+      return;
+    }
+    readonlyFilesRef.current.clear();
+    const id = `disk-${Date.now()}`;
+    setActiveWorkspace({ id, name: result.name, kind: 'disk' });
+    setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'workspace' }));
+    await refreshDiskWorkspace(result.handle);
+    notify(fmt(t.workspace.openedDisk, { name: result.name }), 'success');
+  }, [refreshDiskWorkspace, notify, fmt, t]);
+
+  const handleDirInputFallback = useCallback(
+    async (fileList: FileList) => {
+      if (fileList.length === 0) return;
+      setWorkspaceBusy(true);
+      try {
+        const { workspace, rawFiles } = await buildWorkspaceFromFileList(fileList);
+        diskRootHandleRef.current = null;
+        diskDirHandlesRef.current.clear();
+        diskFileHandlesRef.current.clear();
+        readonlyFilesRef.current = rawFiles;
+        setActiveWorkspace({ id: workspace.id, name: workspace.name, kind: 'readonly' });
+        setWorkspaceTree(buildTreeFromLocalWorkspace(workspace));
+        setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'workspace' }));
+        notify(fmt(t.workspace.openedDisk, { name: workspace.name }), 'success');
+      } finally {
+        setWorkspaceBusy(false);
+      }
+    },
+    [notify, fmt, t]
+  );
+
+  const createAndOpenLocalWorkspace = useCallback(
+    (name: string) => {
+      const now = Date.now();
+      const ws: LocalWorkspace = {
+        id: `local-${now}-${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        folders: [],
+        files: {},
+        createdAt: now,
+        updatedAt: now,
+      };
+      diskRootHandleRef.current = null;
+      diskDirHandlesRef.current.clear();
+      diskFileHandlesRef.current.clear();
+      readonlyFilesRef.current.clear();
+      setLocalWorkspaces((prev) => [ws, ...prev]);
+      setActiveWorkspace({ id: ws.id, name: ws.name, kind: 'local' });
+      setWorkspaceTree([]);
+      setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'workspace' }));
+      notify(fmt(t.workspace.createdLocal, { name: ws.name }), 'success');
+    },
+    [notify, fmt, t]
+  );
+
+  const handleCreateWorkspaceSubmit = useCallback(
+    async (rawName: string, mode: 'auto' | 'local') => {
+      const name = sanitizeEntryName(rawName);
+      if (!name) return;
+      setDialog(null);
+
+      if (mode === 'local') {
+        createAndOpenLocalWorkspace(name);
+        return;
+      }
+
+      const parentRes = await openDirectoryWithPicker('readwrite');
+      if (parentRes.status === 'cancelled') return;
+      if (parentRes.status === 'unsupported') {
+        createAndOpenLocalWorkspace(name);
+        return;
+      }
+      if (parentRes.status === 'error') {
+        notify(parentRes.message || t.workspace.operationFailed, 'error');
+        return;
+      }
+
+      const created = await createSubdirectoryOnDisk(parentRes.handle, name);
+      if (created.status === 'unsupported') {
+        createAndOpenLocalWorkspace(name);
+        return;
+      }
+      if (created.status === 'error' || created.status === 'cancelled') {
+        notify(
+          created.status === 'error' ? created.message || t.workspace.operationFailed : t.workspace.operationFailed,
+          'error'
+        );
+        return;
+      }
+
+      readonlyFilesRef.current.clear();
+      const id = `disk-${Date.now()}`;
+      setActiveWorkspace({ id, name: created.name, kind: 'disk' });
+      setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'workspace' }));
+      await refreshDiskWorkspace(created.handle);
+      notify(fmt(t.workspace.createdDisk, { name: created.name }), 'success');
+    },
+    [createAndOpenLocalWorkspace, refreshDiskWorkspace, notify, fmt, t]
+  );
+
+  const handleOpenLocalWorkspace = useCallback(
+    (id: string) => {
+      const found = localWorkspaces.find((ws) => ws.id === id);
+      if (!found) return;
+      diskRootHandleRef.current = null;
+      diskDirHandlesRef.current.clear();
+      diskFileHandlesRef.current.clear();
+      readonlyFilesRef.current.clear();
+      setActiveWorkspace({ id: found.id, name: found.name, kind: 'local' });
+      setWorkspaceTree(buildTreeFromLocalWorkspace(found));
+      setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'workspace' }));
+      notify(fmt(t.workspace.openedLocal, { name: found.name }), 'info');
+    },
+    [localWorkspaces, notify, fmt, t]
+  );
+
+  const handleDeleteLocalWorkspace = useCallback(
+    (id: string) => {
+      setLocalWorkspaces((prev) => prev.filter((ws) => ws.id !== id));
+      if (activeWorkspace?.id === id) {
+        setActiveWorkspace(null);
+        setWorkspaceTree([]);
+      }
+    },
+    [activeWorkspace]
+  );
+
+  const handleCloseWorkspace = useCallback(() => {
+    diskRootHandleRef.current = null;
+    diskDirHandlesRef.current.clear();
+    diskFileHandlesRef.current.clear();
+    readonlyFilesRef.current.clear();
+    setActiveWorkspace(null);
+    setWorkspaceTree([]);
+    notify(t.workspace.closedToast, 'info');
+  }, [notify, t.workspace.closedToast]);
+
+  const updateLocalWorkspaceById = useCallback(
+    (wsId: string, updater: (ws: LocalWorkspace) => LocalWorkspace) => {
+      setLocalWorkspaces((prev) =>
+        prev.map((ws) => {
+          if (ws.id !== wsId) return ws;
+          const next = updater(ws);
+          if (activeWorkspace?.id === wsId && activeWorkspace.kind === 'local') {
+            setWorkspaceTree(buildTreeFromLocalWorkspace(next));
+          }
+          return next;
+        })
+      );
+    },
+    [activeWorkspace]
+  );
+
+  const handleOpenWorkspaceFile = useCallback(
+    async (relPath: string) => {
+      if (!activeWorkspace) return;
+      const existing = tabs.find(
+        (tab) => tab.workspace?.workspaceId === activeWorkspace.id && tab.workspace.path === relPath
+      );
+      if (existing) {
+        setActiveTabId(existing.id);
+        setFocusedPane('primary');
+        return;
+      }
+
+      const fileName = baseName(relPath);
+      try {
+        let raw = '';
+        let fileHandle: LocalFileHandle | undefined;
+
+        if (activeWorkspace.kind === 'disk') {
+          const handle = diskFileHandlesRef.current.get(relPath);
+          if (!handle) {
+            notify(t.workspace.operationFailed, 'error');
+            return;
+          }
+          const file = await handle.getFile();
+          raw = await file.text();
+          fileHandle = handle;
+        } else if (activeWorkspace.kind === 'local') {
+          const ws = localWorkspaces.find((w) => w.id === activeWorkspace.id);
+          if (!ws || !(relPath in ws.files)) return;
+          raw = ws.files[relPath];
+        } else {
+          const file = readonlyFilesRef.current.get(relPath);
+          if (!file) return;
+          raw = await file.text();
+        }
+
+        const eol = detectEol(raw);
+        const lf = normalizeToLf(raw);
+        const language = detectLanguageFromFile(fileName, lf);
+        const tab = makeNewTab(untitledCounterRef.current++, {
+          name: fileName,
+          content: lf,
+          savedContent: lf,
+          language,
+          eol,
+          encoding: 'UTF-8',
+        });
+        tab.workspace = {
+          workspaceId: activeWorkspace.id,
+          workspaceKind: activeWorkspace.kind,
+          path: relPath,
+        };
+        if (fileHandle) {
+          fileHandlesRef.current.set(tab.id, fileHandle);
+        }
+        setTabs((prev) => [...prev, tab]);
+        setActiveTabId(tab.id);
+        setFocusedPane('primary');
+        setRecentNames((prev) => Array.from(new Set([fileName, ...prev])).slice(0, 12));
+      } catch {
+        notify(fmt(t.app.cannotReadFile, { name: fileName }), 'error');
+      }
+    },
+    [activeWorkspace, tabs, localWorkspaces, notify, fmt, t]
+  );
+
+  const handleWorkspaceCreateFile = useCallback(
+    async (parentDir: string, name: string) => {
+      if (!activeWorkspace || activeWorkspace.kind === 'readonly') return;
+      const relPath = joinRelPath(parentDir, name);
+
+      if (activeWorkspace.kind === 'local') {
+        const ws = localWorkspaces.find((w) => w.id === activeWorkspace.id);
+        if (!ws) return;
+        if (relPath in ws.files || ws.folders.includes(relPath)) {
+          notify(t.workspace.alreadyExists, 'warning');
+          return;
+        }
+        updateLocalWorkspaceById(ws.id, (curr) => ({
+          ...curr,
+          files: { ...curr.files, [relPath]: '' },
+          updatedAt: Date.now(),
+        }));
+        const tab = makeNewTab(untitledCounterRef.current++, {
+          name,
+          content: '',
+          savedContent: '',
+          language: detectLanguageFromFile(name, ''),
+          eol: 'LF',
+          encoding: 'UTF-8',
+        });
+        tab.workspace = { workspaceId: ws.id, workspaceKind: 'local', path: relPath };
+        setTabs((prev) => [...prev, tab]);
+        setActiveTabId(tab.id);
+        notify(fmt(t.workspace.fileCreated, { name }), 'success');
+        return;
+      }
+
+      const dirHandle = diskDirHandlesRef.current.get(parentDir);
+      if (!dirHandle) return;
+      try {
+        const granted = await ensureDirectoryPermission(dirHandle, 'readwrite');
+        if (!granted) return;
+        const fileHandle = await dirHandle.getFileHandle(name, { create: true });
+        await refreshDiskWorkspace();
+        const tab = makeNewTab(untitledCounterRef.current++, {
+          name,
+          content: '',
+          savedContent: '',
+          language: detectLanguageFromFile(name, ''),
+          eol: 'LF',
+          encoding: 'UTF-8',
+        });
+        tab.workspace = { workspaceId: activeWorkspace.id, workspaceKind: 'disk', path: relPath };
+        fileHandlesRef.current.set(tab.id, fileHandle);
+        setTabs((prev) => [...prev, tab]);
+        setActiveTabId(tab.id);
+        notify(fmt(t.workspace.fileCreated, { name }), 'success');
+      } catch {
+        notify(t.workspace.operationFailed, 'error');
+      }
+    },
+    [activeWorkspace, localWorkspaces, updateLocalWorkspaceById, refreshDiskWorkspace, notify, fmt, t]
+  );
+
+  const handleWorkspaceCreateFolder = useCallback(
+    async (parentDir: string, name: string) => {
+      if (!activeWorkspace || activeWorkspace.kind === 'readonly') return;
+      const relPath = joinRelPath(parentDir, name);
+
+      if (activeWorkspace.kind === 'local') {
+        const ws = localWorkspaces.find((w) => w.id === activeWorkspace.id);
+        if (!ws) return;
+        if (ws.folders.includes(relPath) || relPath in ws.files) {
+          notify(t.workspace.alreadyExists, 'warning');
+          return;
+        }
+        updateLocalWorkspaceById(ws.id, (curr) => ({
+          ...curr,
+          folders: [...curr.folders, relPath],
+          updatedAt: Date.now(),
+        }));
+        notify(fmt(t.workspace.folderCreated, { name }), 'success');
+        return;
+      }
+
+      const dirHandle = diskDirHandlesRef.current.get(parentDir);
+      if (!dirHandle) return;
+      try {
+        const granted = await ensureDirectoryPermission(dirHandle, 'readwrite');
+        if (!granted) return;
+        await dirHandle.getDirectoryHandle(name, { create: true });
+        await refreshDiskWorkspace();
+        notify(fmt(t.workspace.folderCreated, { name }), 'success');
+      } catch {
+        notify(t.workspace.operationFailed, 'error');
+      }
+    },
+    [activeWorkspace, localWorkspaces, updateLocalWorkspaceById, refreshDiskWorkspace, notify, fmt, t]
+  );
+
+  const handleWorkspaceRenameEntry = useCallback(
+    async (node: WorkspaceNode, newName: string) => {
+      if (!activeWorkspace || activeWorkspace.kind === 'readonly') return;
+      if (newName === node.name) return;
+      const parent = parentRelPath(node.path);
+      const nextPath = joinRelPath(parent, newName);
+
+      if (activeWorkspace.kind === 'local') {
+        const ws = localWorkspaces.find((w) => w.id === activeWorkspace.id);
+        if (!ws) return;
+        if (nextPath in ws.files || ws.folders.includes(nextPath)) {
+          notify(t.workspace.alreadyExists, 'warning');
+          return;
+        }
+        updateLocalWorkspaceById(ws.id, (curr) => {
+          const nextFiles: Record<string, string> = {};
+          for (const [k, v] of Object.entries(curr.files)) {
+            if (node.kind === 'file' && k === node.path) {
+              nextFiles[nextPath] = v;
+            } else if (node.kind === 'dir' && k.startsWith(`${node.path}/`)) {
+              nextFiles[`${nextPath}${k.slice(node.path.length)}`] = v;
+            } else {
+              nextFiles[k] = v;
+            }
+          }
+          const nextFolders = curr.folders.map((f) => {
+            if (node.kind === 'dir' && f === node.path) return nextPath;
+            if (node.kind === 'dir' && f.startsWith(`${node.path}/`)) {
+              return `${nextPath}${f.slice(node.path.length)}`;
+            }
+            return f;
+          });
+          return { ...curr, files: nextFiles, folders: nextFolders, updatedAt: Date.now() };
+        });
+        setTabs((prev) =>
+          prev.map((tab) => {
+            if (tab.workspace?.workspaceId !== activeWorkspace.id) return tab;
+            if (node.kind === 'file' && tab.workspace.path === node.path) {
+              return {
+                ...tab,
+                name: newName,
+                language: detectLanguageFromFile(newName, tab.content),
+                workspace: { ...tab.workspace, path: nextPath },
+              };
+            }
+            if (node.kind === 'dir' && tab.workspace.path.startsWith(`${node.path}/`)) {
+              return {
+                ...tab,
+                workspace: {
+                  ...tab.workspace,
+                  path: `${nextPath}${tab.workspace.path.slice(node.path.length)}`,
+                },
+              };
+            }
+            return tab;
+          })
+        );
+        notify(fmt(t.workspace.renamedTo, { name: newName }), 'success');
+        return;
+      }
+
+      const parentHandle = diskDirHandlesRef.current.get(parent);
+      if (!parentHandle) return;
+      try {
+        const granted = await ensureDirectoryPermission(parentHandle, 'readwrite');
+        if (!granted) return;
+
+        const copyDirRecursive = async (src: LocalDirectoryHandle, dst: LocalDirectoryHandle) => {
+          for await (const [entryName, entryHandle] of src.entries()) {
+            if (entryHandle.kind === 'directory') {
+              const childDst = await dst.getDirectoryHandle(entryName, { create: true });
+              await copyDirRecursive(entryHandle, childDst);
+            } else {
+              const file = await entryHandle.getFile();
+              const target = await dst.getFileHandle(entryName, { create: true });
+              const writable = await target.createWritable();
+              await writable.write(new Uint8Array(await file.arrayBuffer()));
+              await writable.close();
+            }
+          }
+        };
+
+        if (node.kind === 'file') {
+          const oldFile = diskFileHandlesRef.current.get(node.path);
+          if (!oldFile) return;
+          const file = await oldFile.getFile();
+          const newHandle = await parentHandle.getFileHandle(newName, { create: true });
+          const writable = await newHandle.createWritable();
+          await writable.write(new Uint8Array(await file.arrayBuffer()));
+          await writable.close();
+          await parentHandle.removeEntry(node.name);
+        } else {
+          const oldDir = diskDirHandlesRef.current.get(node.path);
+          if (!oldDir) return;
+          const newDir = await parentHandle.getDirectoryHandle(newName, { create: true });
+          await copyDirRecursive(oldDir, newDir);
+          await parentHandle.removeEntry(node.name, { recursive: true });
+        }
+
+        const root = diskRootHandleRef.current;
+        if (root) {
+          const scanned = await scanDiskDirectory(root);
+          diskDirHandlesRef.current = scanned.dirHandles;
+          diskFileHandlesRef.current = scanned.fileHandles;
+          setWorkspaceTree(scanned.tree);
+          setTabs((prev) =>
+            prev.map((tab) => {
+              if (tab.workspace?.workspaceId !== activeWorkspace.id) return tab;
+              if (node.kind === 'file' && tab.workspace.path === node.path) {
+                const nextHandle = scanned.fileHandles.get(nextPath);
+                if (nextHandle) fileHandlesRef.current.set(tab.id, nextHandle);
+                return {
+                  ...tab,
+                  name: newName,
+                  language: detectLanguageFromFile(newName, tab.content),
+                  workspace: { ...tab.workspace, path: nextPath },
+                };
+              }
+              if (node.kind === 'dir' && tab.workspace.path.startsWith(`${node.path}/`)) {
+                const relocated = `${nextPath}${tab.workspace.path.slice(node.path.length)}`;
+                const nextHandle = scanned.fileHandles.get(relocated);
+                if (nextHandle) fileHandlesRef.current.set(tab.id, nextHandle);
+                return { ...tab, workspace: { ...tab.workspace, path: relocated } };
+              }
+              return tab;
+            })
+          );
+        }
+        notify(fmt(t.workspace.renamedTo, { name: newName }), 'success');
+      } catch {
+        notify(t.workspace.operationFailed, 'error');
+      }
+    },
+    [activeWorkspace, localWorkspaces, updateLocalWorkspaceById, notify, fmt, t]
+  );
+
+  const handleWorkspaceDeleteEntry = useCallback(
+    async (node: WorkspaceNode) => {
+      if (!activeWorkspace || activeWorkspace.kind === 'readonly') return;
+      if (activeWorkspace.kind === 'local') {
+        updateLocalWorkspaceById(activeWorkspace.id, (curr) => {
+          const nextFiles: Record<string, string> = {};
+          for (const [k, v] of Object.entries(curr.files)) {
+            if (node.kind === 'file' && k === node.path) continue;
+            if (node.kind === 'dir' && k.startsWith(`${node.path}/`)) continue;
+            nextFiles[k] = v;
+          }
+          const nextFolders = curr.folders.filter((f) =>
+            node.kind === 'dir' ? f !== node.path && !f.startsWith(`${node.path}/`) : true
+          );
+          return { ...curr, files: nextFiles, folders: nextFolders, updatedAt: Date.now() };
+        });
+        notify(fmt(t.workspace.deletedItem, { name: node.name }), 'info');
+        return;
+      }
+
+      const parent = parentRelPath(node.path);
+      const parentHandle = diskDirHandlesRef.current.get(parent);
+      if (!parentHandle) return;
+      try {
+        const granted = await ensureDirectoryPermission(parentHandle, 'readwrite');
+        if (!granted) return;
+        await parentHandle.removeEntry(node.name, { recursive: node.kind === 'dir' });
+        await refreshDiskWorkspace();
+        notify(fmt(t.workspace.deletedItem, { name: node.name }), 'info');
+      } catch {
+        notify(t.workspace.operationFailed, 'error');
+      }
+    },
+    [activeWorkspace, updateLocalWorkspaceById, refreshDiskWorkspace, notify, fmt, t]
+  );
+
   const handleOpenRemoteFile = useCallback(
     (profile: FtpProfile, remotePath: string, rawContent: string) => {
       const existing = tabs.find(
@@ -402,9 +960,28 @@ export default function App() {
     [tabs, notify, t, fmt]
   );
 
+  const resolveWorkspaceStartIn = useCallback(
+    (tab: EditorTab): LocalDirectoryHandle | undefined => {
+      if (activeWorkspace?.kind !== 'disk') return undefined;
+      if (tab.workspace?.workspaceId === activeWorkspace.id) {
+        const subDir = diskDirHandlesRef.current.get(parentRelPath(tab.workspace.path));
+        if (subDir) return subDir;
+      }
+      return diskRootHandleRef.current ?? undefined;
+    },
+    [activeWorkspace]
+  );
+
   const saveTabAs = useCallback(
     async (tab: EditorTab): Promise<boolean> => {
-      const result = await saveFileWithPicker(tab.name, tab.content, tab.eol, tab.encoding);
+      const startIn = resolveWorkspaceStartIn(tab);
+      const result = await saveFileWithPicker(
+        tab.name,
+        tab.content,
+        tab.eol,
+        tab.encoding,
+        startIn
+      );
       if (result.status === 'cancelled') return false;
       if (result.status === 'error') {
         notify(fmt(t.app.saveError, { name: tab.name }), 'error');
@@ -428,11 +1005,14 @@ export default function App() {
           savedContent: tab.content,
         });
       }
+      if (activeWorkspace?.kind === 'disk') {
+        void refreshDiskWorkspace();
+      }
       setRecentNames((prev) => Array.from(new Set([result.name, ...prev])).slice(0, 12));
       notify(fmt(t.app.savedToDisk, { name: result.name }), 'success');
       return true;
     },
-    [notify, updateTab, t, fmt]
+    [activeWorkspace, refreshDiskWorkspace, resolveWorkspaceStartIn, notify, updateTab, t, fmt]
   );
 
   const saveTab = useCallback(
@@ -467,6 +1047,18 @@ export default function App() {
         }
       }
 
+      if (tab.workspace?.workspaceKind === 'local') {
+        const wsRef = tab.workspace;
+        updateLocalWorkspaceById(wsRef.workspaceId, (curr) => ({
+          ...curr,
+          files: { ...curr.files, [wsRef.path]: tab.content },
+          updatedAt: Date.now(),
+        }));
+        updateTab(tab.id, { savedContent: tab.content });
+        notify(fmt(t.workspace.savedInWorkspace, { name: tab.name }), 'success');
+        return true;
+      }
+
       const existingHandle = fileHandlesRef.current.get(tab.id);
       if (existingHandle) {
         try {
@@ -482,7 +1074,14 @@ export default function App() {
         }
       }
 
-      const picked = await saveFileWithPicker(tab.name, tab.content, tab.eol, tab.encoding);
+      const startIn = resolveWorkspaceStartIn(tab);
+      const picked = await saveFileWithPicker(
+        tab.name,
+        tab.content,
+        tab.eol,
+        tab.encoding,
+        startIn
+      );
       if (picked.status === 'cancelled') return false;
       if (picked.status === 'saved') {
         fileHandlesRef.current.set(tab.id, picked.handle);
@@ -492,6 +1091,9 @@ export default function App() {
           language: lang,
           savedContent: tab.content,
         });
+        if (activeWorkspace?.kind === 'disk') {
+          void refreshDiskWorkspace();
+        }
         setRecentNames((prev) => Array.from(new Set([picked.name, ...prev])).slice(0, 12));
         notify(fmt(t.app.savedToDisk, { name: picked.name }), 'success');
         return true;
@@ -506,7 +1108,17 @@ export default function App() {
       notify(fmt(t.app.savedFile, { name: tab.name }), 'success');
       return true;
     },
-    [ftpCredentialsByProfile, notify, updateTab, t, fmt]
+    [
+      ftpCredentialsByProfile,
+      activeWorkspace,
+      refreshDiskWorkspace,
+      resolveWorkspaceStartIn,
+      updateLocalWorkspaceById,
+      notify,
+      updateTab,
+      t,
+      fmt,
+    ]
   );
 
   const handleSaveAll = useCallback(async () => {
@@ -1065,6 +1677,18 @@ export default function App() {
         }}
       />
 
+      {/* Hidden directory picker fallback input */}
+      <input
+        ref={dirInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) void handleDirInputFallback(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
       {/* Top menu bar (hidden in focus mode) */}
       {!focusMode && (
         <MenuBar
@@ -1077,9 +1701,15 @@ export default function App() {
           isRecordingMacro={isRecordingMacro}
           hasMacro={Boolean(savedMacro)}
           hasRecent={recentNames.length > 0}
+          hasWorkspace={Boolean(activeWorkspace)}
           actions={{
             onNewTab: handleNewTab,
             onOpenFiles: handleOpenFiles,
+            onCreateWorkspace: () => setDialog('createWorkspace'),
+            onOpenWorkspace: () => {
+              void handleOpenWorkspace();
+            },
+            onCloseWorkspace: handleCloseWorkspace,
             onSave: () => {
               void saveTab(effectiveTab);
             },
@@ -1236,6 +1866,13 @@ export default function App() {
           onToggleWordWrap={() => handleToggleSetting('wordWrap')}
           onToggleWhitespace={() => handleToggleSetting('showWhitespace')}
           onToggleSidebar={() => handleToggleSetting('showSidebar')}
+          onToggleWorkspace={() =>
+            setSettings((s) =>
+              s.showSidebar && s.sidebarTab === 'workspace'
+                ? { ...s, showSidebar: false }
+                : { ...s, showSidebar: true, sidebarTab: 'workspace' }
+            )
+          }
           onToggleFtp={() =>
             setSettings((s) =>
               s.showSidebar && s.sidebarTab === 'ftp'
@@ -1317,6 +1954,28 @@ export default function App() {
             onFtpDisconnect={handleFtpDisconnect}
             onOpenRemoteFile={handleOpenRemoteFile}
             onNotify={notify}
+            workspaceName={activeWorkspace?.name ?? null}
+            workspaceKind={activeWorkspace?.kind ?? null}
+            workspaceTree={workspaceTree}
+            savedLocalWorkspaces={localWorkspaces}
+            workspaceBusy={workspaceBusy}
+            onCreateWorkspace={() => setDialog('createWorkspace')}
+            onOpenWorkspace={() => {
+              void handleOpenWorkspace();
+            }}
+            onOpenLocalWorkspace={handleOpenLocalWorkspace}
+            onDeleteLocalWorkspace={handleDeleteLocalWorkspace}
+            onCloseWorkspace={handleCloseWorkspace}
+            onRefreshWorkspace={() => {
+              void refreshDiskWorkspace();
+            }}
+            onOpenWorkspaceFile={(path) => {
+              void handleOpenWorkspaceFile(path);
+            }}
+            onWorkspaceCreateFile={handleWorkspaceCreateFile}
+            onWorkspaceCreateFolder={handleWorkspaceCreateFolder}
+            onWorkspaceRenameEntry={handleWorkspaceRenameEntry}
+            onWorkspaceDeleteEntry={handleWorkspaceDeleteEntry}
           />
         )}
 
@@ -1556,6 +2215,14 @@ export default function App() {
           onDiscard={() => {
             forceCloseTab(renameTarget.id);
             setDialog(null);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'createWorkspace' && (
+        <CreateWorkspaceModal
+          onCreate={(name, mode) => {
+            void handleCreateWorkspaceSubmit(name, mode);
           }}
           onClose={() => setDialog(null)}
         />

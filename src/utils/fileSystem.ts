@@ -19,15 +19,32 @@ export interface LocalFileHandle {
   requestPermission?: (desc?: PermissionDescriptorLike) => Promise<PermissionState>;
 }
 
+export interface LocalDirectoryHandle {
+  readonly name: string;
+  readonly kind: 'directory';
+  entries: () => AsyncIterable<[string, LocalFileHandle | LocalDirectoryHandle]>;
+  getFileHandle: (name: string, options?: { create?: boolean }) => Promise<LocalFileHandle>;
+  getDirectoryHandle: (name: string, options?: { create?: boolean }) => Promise<LocalDirectoryHandle>;
+  removeEntry: (name: string, options?: { recursive?: boolean }) => Promise<void>;
+  queryPermission?: (desc?: PermissionDescriptorLike) => Promise<PermissionState>;
+  requestPermission?: (desc?: PermissionDescriptorLike) => Promise<PermissionState>;
+}
+
 interface FilePickerWindow extends Window {
   showSaveFilePicker?: (options?: {
     suggestedName?: string;
     excludeAcceptAllOption?: boolean;
+    startIn?: LocalDirectoryHandle | LocalFileHandle | 'desktop' | 'documents' | 'downloads';
   }) => Promise<LocalFileHandle>;
   showOpenFilePicker?: (options?: {
     multiple?: boolean;
     excludeAcceptAllOption?: boolean;
   }) => Promise<LocalFileHandle[]>;
+  showDirectoryPicker?: (options?: {
+    id?: string;
+    mode?: 'read' | 'readwrite';
+    startIn?: 'desktop' | 'documents' | 'downloads' | 'music' | 'pictures' | 'videos';
+  }) => Promise<LocalDirectoryHandle>;
 }
 
 export type SavePickerResult =
@@ -40,6 +57,12 @@ export type OpenPickerResult =
   | { status: 'opened'; entries: Array<{ file: File; handle: LocalFileHandle }> }
   | { status: 'cancelled' }
   | { status: 'unsupported' };
+
+export type DirectoryPickerResult =
+  | { status: 'opened'; handle: LocalDirectoryHandle; name: string }
+  | { status: 'cancelled' }
+  | { status: 'unsupported' }
+  | { status: 'error'; message: string };
 
 export function buildEncodedBlob(
   content: string,
@@ -85,7 +108,8 @@ export async function saveFileWithPicker(
   suggestedName: string,
   content: string,
   eol: EolType,
-  encoding: EncodingType
+  encoding: EncodingType,
+  startIn?: LocalDirectoryHandle | LocalFileHandle | 'desktop' | 'documents' | 'downloads'
 ): Promise<SavePickerResult> {
   const win = typeof window !== 'undefined' ? (window as FilePickerWindow) : null;
   if (!win || typeof win.showSaveFilePicker !== 'function') {
@@ -93,7 +117,23 @@ export async function saveFileWithPicker(
   }
 
   try {
-    const handle = await win.showSaveFilePicker({ suggestedName });
+    let handle: LocalFileHandle;
+    try {
+      handle = await win.showSaveFilePicker(
+        startIn ? { suggestedName, startIn } : { suggestedName }
+      );
+    } catch (firstErr) {
+      if (
+        startIn &&
+        !(firstErr instanceof DOMException && firstErr.name === 'AbortError') &&
+        !isPickerBlockedError(firstErr)
+      ) {
+        // Retry without startIn if the directory handle is stale or rejected by the browser
+        handle = await win.showSaveFilePicker({ suggestedName });
+      } else {
+        throw firstErr;
+      }
+    }
     const writable = await handle.createWritable();
     try {
       await writable.write(buildEncodedBlob(content, eol, encoding));
@@ -140,3 +180,59 @@ export async function openFilesWithPicker(): Promise<OpenPickerResult> {
     return { status: 'unsupported' };
   }
 }
+
+export async function openDirectoryWithPicker(
+  mode: 'read' | 'readwrite' = 'readwrite'
+): Promise<DirectoryPickerResult> {
+  const win = typeof window !== 'undefined' ? (window as FilePickerWindow) : null;
+  if (!win || typeof win.showDirectoryPicker !== 'function') {
+    return { status: 'unsupported' };
+  }
+
+  try {
+    const handle = await win.showDirectoryPicker({ mode });
+    return { status: 'opened', handle, name: handle.name };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { status: 'cancelled' };
+    }
+    if (isPickerBlockedError(err) || err instanceof TypeError) {
+      return { status: 'unsupported' };
+    }
+    return {
+      status: 'error',
+      message: err instanceof Error ? err.message : 'Failed to open directory.',
+    };
+  }
+}
+
+export async function createSubdirectoryOnDisk(
+  parentHandle: LocalDirectoryHandle,
+  name: string
+): Promise<DirectoryPickerResult> {
+  try {
+    const handle = await parentHandle.getDirectoryHandle(name, { create: true });
+    return { status: 'opened', handle, name: handle.name };
+  } catch (err) {
+    if (isPickerBlockedError(err)) {
+      return { status: 'unsupported' };
+    }
+    return {
+      status: 'error',
+      message: err instanceof Error ? err.message : 'Failed to create directory.',
+    };
+  }
+}
+
+export async function ensureDirectoryPermission(
+  handle: LocalDirectoryHandle,
+  mode: 'read' | 'readwrite' = 'readwrite'
+): Promise<boolean> {
+  if (typeof handle.queryPermission !== 'function') return true;
+  const current = await handle.queryPermission({ mode });
+  if (current === 'granted') return true;
+  if (typeof handle.requestPermission !== 'function') return false;
+  const requested = await handle.requestPermission({ mode });
+  return requested === 'granted';
+}
+

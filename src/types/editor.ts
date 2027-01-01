@@ -29,7 +29,7 @@ export type ColorSchemeId =
   | 'nord'
   | 'solarized-light';
 
-export type SidebarTab = 'files' | 'functions' | 'bookmarks' | 'search' | 'ftp';
+export type SidebarTab = 'files' | 'workspace' | 'functions' | 'bookmarks' | 'search' | 'ftp';
 
 export type FtpProtocol = 'sftp' | 'ftps' | 'ftp';
 
@@ -66,6 +66,28 @@ export interface RemoteFileRef {
   remotePath: string;
 }
 
+export interface WorkspaceFileRef {
+  workspaceId: string;
+  workspaceKind: 'disk' | 'local' | 'readonly';
+  path: string; // POSIX-style relative path inside the workspace, e.g. "src/index.ts"
+}
+
+export interface WorkspaceNode {
+  name: string;
+  path: string; // Relative POSIX path inside workspace
+  kind: 'file' | 'dir';
+  children?: WorkspaceNode[];
+}
+
+export interface LocalWorkspace {
+  id: string;
+  name: string;
+  folders: string[]; // Relative POSIX paths of all folders (including empty ones)
+  files: Record<string, string>; // Map of relative POSIX file path -> text content
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface EditorTab {
   id: string;
   name: string;
@@ -78,6 +100,7 @@ export interface EditorTab {
   readOnly?: boolean;
   filePath?: string;
   remote?: RemoteFileRef;
+  workspace?: WorkspaceFileRef;
   lastModified: number;
 }
 
@@ -165,7 +188,8 @@ export type DialogMode =
   | 'about'
   | 'renameTab'
   | 'diff'
-  | 'confirmClose';
+  | 'confirmClose'
+  | 'createWorkspace';
 
 export interface ToastMessage {
   id: number;

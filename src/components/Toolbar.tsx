@@ -4,6 +4,7 @@ import {
   Columns2,
   FilePlus2,
   FolderOpen,
+  FolderTree,
   GitCompareArrows,
   Map as MapIcon,
   Moon,
@@ -47,6 +48,7 @@ interface ToolbarProps {
   onToggleWordWrap: () => void;
   onToggleWhitespace: () => void;
   onToggleSidebar: () => void;
+  onToggleWorkspace: () => void;
   onToggleFtp: () => void;
   onToggleMinimap: () => void;
   onToggleSplit: () => void;
@@ -147,6 +149,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onToggleWordWrap,
   onToggleWhitespace,
   onToggleSidebar,
+  onToggleWorkspace,
   onToggleFtp,
   onToggleMinimap,
   onToggleSplit,
@@ -174,6 +177,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       </ToolBtn>
       <ToolBtn title={t.toolbar.openFile} onClick={onOpenFiles}>
         <FolderOpen className="h-4 w-4" />
+      </ToolBtn>
+      <ToolBtn
+        title={t.toolbar.workspace}
+        active={settings.showSidebar && settings.sidebarTab === 'workspace'}
+        onClick={onToggleWorkspace}
+      >
+        <FolderTree className="h-4 w-4" />
       </ToolBtn>
       <ToolBtn title={t.toolbar.saveTab} onClick={onSave}>
         <Save className="h-4 w-4" />

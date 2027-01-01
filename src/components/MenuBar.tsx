@@ -15,6 +15,9 @@ import { LOCALE_OPTIONS, LocaleId } from '../i18n/types';
 export interface MenuBarActions {
   onNewTab: () => void;
   onOpenFiles: () => void;
+  onCreateWorkspace: () => void;
+  onOpenWorkspace: () => void;
+  onCloseWorkspace: () => void;
   onSave: () => void;
   onSaveAs: () => void;
   onSaveAll: () => void;
@@ -99,6 +102,7 @@ interface MenuBarProps {
   isRecordingMacro: boolean;
   hasMacro: boolean;
   hasRecent: boolean;
+  hasWorkspace: boolean;
   actions: MenuBarActions;
 }
 
@@ -112,6 +116,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   isRecordingMacro,
   hasMacro,
   hasRecent,
+  hasWorkspace,
   actions,
 }) => {
   const { locale, t } = useI18n();
@@ -156,6 +161,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       items: [
         { label: t.menu.newTab, shortcut: 'Ctrl+N', onClick: actions.onNewTab },
         { label: t.menu.openFile, shortcut: 'Ctrl+O', onClick: actions.onOpenFiles },
+        { separator: true },
+        { label: t.menu.createWorkspace, onClick: actions.onCreateWorkspace },
+        { label: t.menu.openWorkspace, onClick: actions.onOpenWorkspace },
+        { label: t.menu.closeWorkspace, disabled: !hasWorkspace, onClick: actions.onCloseWorkspace },
         { separator: true },
         { label: t.menu.saveDownload, shortcut: 'Ctrl+S', onClick: actions.onSave },
         { label: t.menu.saveAs, onClick: actions.onSaveAs },

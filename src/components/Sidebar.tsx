@@ -5,6 +5,7 @@ import {
   FilePlus2,
   Files,
   FolderOpen,
+  FolderTree,
   Search,
   Server,
   Trash2,
@@ -15,11 +16,14 @@ import {
   FtpCredentials,
   FtpProfile,
   FunctionSymbol,
+  LocalWorkspace,
   SearchMatch,
   SidebarTab,
+  WorkspaceNode,
 } from '../types/editor';
 import { getLanguageMeta } from '../utils/languages';
 import { FtpPanel } from './FtpPanel';
+import { ActiveWorkspaceKind, WorkspacePanel } from './WorkspacePanel';
 import { useI18n } from '../i18n/I18nContext';
 
 interface SidebarProps {
@@ -49,6 +53,22 @@ interface SidebarProps {
   onFtpDisconnect: () => void;
   onOpenRemoteFile: (profile: FtpProfile, remotePath: string, content: string) => void;
   onNotify: (text: string, tone?: 'info' | 'success' | 'warning' | 'error') => void;
+  workspaceName: string | null;
+  workspaceKind: ActiveWorkspaceKind | null;
+  workspaceTree: WorkspaceNode[];
+  savedLocalWorkspaces: LocalWorkspace[];
+  workspaceBusy: boolean;
+  onCreateWorkspace: () => void;
+  onOpenWorkspace: () => void;
+  onOpenLocalWorkspace: (id: string) => void;
+  onDeleteLocalWorkspace: (id: string) => void;
+  onCloseWorkspace: () => void;
+  onRefreshWorkspace: () => void;
+  onOpenWorkspaceFile: (path: string) => void;
+  onWorkspaceCreateFile: (parentDir: string, name: string) => Promise<void>;
+  onWorkspaceCreateFolder: (parentDir: string, name: string) => Promise<void>;
+  onWorkspaceRenameEntry: (node: WorkspaceNode, newName: string) => Promise<void>;
+  onWorkspaceDeleteEntry: (node: WorkspaceNode) => Promise<void>;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -78,6 +98,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onFtpDisconnect,
   onOpenRemoteFile,
   onNotify,
+  workspaceName,
+  workspaceKind,
+  workspaceTree,
+  savedLocalWorkspaces,
+  workspaceBusy,
+  onCreateWorkspace,
+  onOpenWorkspace,
+  onOpenLocalWorkspace,
+  onDeleteLocalWorkspace,
+  onCloseWorkspace,
+  onRefreshWorkspace,
+  onOpenWorkspaceFile,
+  onWorkspaceCreateFile,
+  onWorkspaceCreateFolder,
+  onWorkspaceRenameEntry,
+  onWorkspaceDeleteEntry,
 }) => {
   const { t, fmt } = useI18n();
   const [filterText, setFilterText] = useState('');
@@ -111,6 +147,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const railButtons: Array<{ id: SidebarTab; title: string; icon: React.ReactNode; count?: number; connected?: boolean }> = [
     { id: 'files', title: t.sidebar.filesRail, icon: <Files className="h-4 w-4" /> },
+    { id: 'workspace', title: t.sidebar.workspaceRail, icon: <FolderTree className="h-4 w-4" />, connected: Boolean(workspaceName) },
     { id: 'ftp', title: t.sidebar.ftpRail, icon: <Server className="h-4 w-4" />, connected: Boolean(connectedFtpProfile) },
     { id: 'functions', title: t.sidebar.functionsRail, icon: <Braces className="h-4 w-4" />, count: functions.length || undefined },
     { id: 'bookmarks', title: t.sidebar.bookmarksRail, icon: <Bookmark className="h-4 w-4" />, count: bookmarkEntries.length || undefined },
@@ -120,13 +157,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const panelTitle =
     activePanel === 'files'
       ? t.sidebar.filesTitle
-      : activePanel === 'ftp'
-        ? t.sidebar.ftpTitle
-        : activePanel === 'functions'
-          ? t.sidebar.functionsTitle
-          : activePanel === 'bookmarks'
-            ? t.sidebar.bookmarksTitle
-            : t.sidebar.searchTitle;
+      : activePanel === 'workspace'
+        ? t.sidebar.workspaceTitle
+        : activePanel === 'ftp'
+          ? t.sidebar.ftpTitle
+          : activePanel === 'functions'
+            ? t.sidebar.functionsTitle
+            : activePanel === 'bookmarks'
+              ? t.sidebar.bookmarksTitle
+              : t.sidebar.searchTitle;
 
   return (
     <aside
@@ -418,6 +457,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </p>
               )}
             </div>
+          )}
+
+          {activePanel === 'workspace' && (
+            <WorkspacePanel
+              workspaceName={workspaceName}
+              workspaceKind={workspaceKind}
+              tree={workspaceTree}
+              activeTabWorkspacePath={activeTab.workspace?.path ?? null}
+              savedLocalWorkspaces={savedLocalWorkspaces}
+              busy={workspaceBusy}
+              onCreateWorkspace={onCreateWorkspace}
+              onOpenWorkspace={onOpenWorkspace}
+              onOpenLocalWorkspace={onOpenLocalWorkspace}
+              onDeleteLocalWorkspace={onDeleteLocalWorkspace}
+              onCloseWorkspace={onCloseWorkspace}
+              onRefresh={onRefreshWorkspace}
+              onOpenFile={onOpenWorkspaceFile}
+              onCreateFile={onWorkspaceCreateFile}
+              onCreateFolder={onWorkspaceCreateFolder}
+              onRenameEntry={onWorkspaceRenameEntry}
+              onDeleteEntry={onWorkspaceDeleteEntry}
+            />
           )}
 
           {activePanel === 'ftp' && (

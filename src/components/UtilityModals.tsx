@@ -461,3 +461,77 @@ export const ConfirmCloseModal: React.FC<{
     </ModalShell>
   );
 };
+
+export const CreateWorkspaceModal: React.FC<{
+  onCreate: (name: string, mode: 'auto' | 'local') => void;
+  onClose: () => void;
+}> = ({ onCreate, onClose }) => {
+  const { t } = useI18n();
+  const [name, setName] = useState('');
+
+  return (
+    <ModalShell title={t.workspace.createTitle} onClose={onClose} width="max-w-sm">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const trimmed = name.trim();
+          if (trimmed) onCreate(trimmed, 'auto');
+        }}
+        className="space-y-3"
+      >
+        <div>
+          <label className="mb-1 block text-[11px]" style={{ color: 'var(--npp-text-muted)' }}>
+            {t.workspace.createLabel}
+          </label>
+          <input
+            autoFocus
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t.workspace.createPlaceholder}
+            className="w-full rounded border px-2.5 py-1.5 font-mono text-xs outline-none"
+            style={{
+              backgroundColor: 'var(--npp-bg)',
+              borderColor: 'var(--npp-border)',
+              color: 'var(--npp-text)',
+            }}
+          />
+          <p className="mt-1.5 text-[10px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
+            {t.workspace.createHint}
+          </p>
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded border px-3 py-1.5 font-medium"
+            style={{ borderColor: 'var(--npp-border)' }}
+          >
+            {t.common.cancel}
+          </button>
+          <button
+            type="button"
+            disabled={!name.trim()}
+            onClick={() => {
+              const trimmed = name.trim();
+              if (trimmed) onCreate(trimmed, 'local');
+            }}
+            className="rounded border px-3 py-1.5 font-medium disabled:opacity-45"
+            style={{ borderColor: 'var(--npp-border)' }}
+          >
+            {t.workspace.createLocalBtn}
+          </button>
+          <button
+            type="submit"
+            disabled={!name.trim()}
+            className="rounded px-3.5 py-1.5 font-medium text-white disabled:opacity-45"
+            style={{ backgroundColor: 'var(--npp-accent)' }}
+          >
+            {t.workspace.createConfirm}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
