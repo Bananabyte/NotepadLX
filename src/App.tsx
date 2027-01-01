@@ -88,6 +88,14 @@ import { DocumentMap } from './components/DocumentMap';
 import { FindOptions, FindReplaceModal } from './components/FindReplaceModal';
 import { DiffView } from './components/DiffView';
 import { StatusBar } from './components/StatusBar';
+import { CodeTemplate } from './types/templates';
+import {
+  BUILTIN_TEMPLATES,
+  loadCustomTemplates,
+  saveCustomTemplates,
+} from './utils/templates';
+import { TemplateModal } from './components/TemplateModal';
+import { smartMergeCssSnippet } from './utils/cssMerge';
 import {
   AboutModal,
   ConfirmCloseModal,
@@ -162,6 +170,23 @@ export default function App() {
   } | null>(null);
   const [workspaceTree, setWorkspaceTree] = useState<WorkspaceNode[]>([]);
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
+
+  // Dynamic code templates (built-in presets + user custom templates persisted in localStorage)
+  const [customTemplates, setCustomTemplates] = useState<CodeTemplate[]>(() =>
+    loadCustomTemplates()
+  );
+  const [templateModal, setTemplateModal] = useState<{
+    mode: 'use' | 'create' | 'edit';
+    template: CodeTemplate | null;
+  } | null>(null);
+  const allTemplates = useMemo(
+    () => [...BUILTIN_TEMPLATES, ...customTemplates],
+    [customTemplates]
+  );
+
+  useEffect(() => {
+    saveCustomTemplates(customTemplates);
+  }, [customTemplates]);
 
   const [cursorStats, setCursorStats] = useState<CursorStats>({
     line: 1,
@@ -252,6 +277,151 @@ export default function App() {
       }, 2600);
     },
     []
+  );
+
+  const handleSaveTemplate = useCallback(
+    (tpl: CodeTemplate) => {
+      setCustomTemplates((prev) => {
+        const exists = prev.some((item) => item.id === tpl.id);
+        if (exists) return prev.map((item) => (item.id === tpl.id ? tpl : item));
+        return [tpl, ...prev];
+      });
+      setTemplateModal(null);
+      notify(fmt(t.templates.savedToast, { name: tpl.name }), 'success');
+    },
+    [notify, fmt, t]
+  );
+
+  const handleDuplicateTemplate = useCallback(
+    (tpl: CodeTemplate) => {
+      const copy: CodeTemplate = {
+        ...tpl,
+        id: `tpl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: `${tpl.name} (${t.app.copySuffix})`,
+        builtin: false,
+        fields: tpl.fields.map((f) => ({ ...f, options: f.options ? [...f.options] : undefined })),
+        updatedAt: Date.now(),
+      };
+      setCustomTemplates((prev) => [copy, ...prev]);
+      setTemplateModal({ mode: 'edit', template: copy });
+      notify(fmt(t.templates.duplicatedToast, { name: copy.name }), 'success');
+    },
+    [notify, fmt, t]
+  );
+
+  const handleDeleteTemplate = useCallback(
+    (tpl: CodeTemplate) => {
+      setCustomTemplates((prev) => prev.filter((item) => item.id !== tpl.id));
+      notify(fmt(t.templates.deletedToast, { name: tpl.name }), 'info');
+    },
+    [notify, fmt, t]
+  );
+
+  const handleExportTemplates = useCallback(() => {
+    const list = customTemplates.length > 0 ? customTemplates : BUILTIN_TEMPLATES;
+    downloadTextFile('notepadlx-templates.json', JSON.stringify(list, null, 2), 'LF', 'UTF-8');
+    notify(fmt(t.templates.exportedToast, { count: list.length }), 'success');
+  }, [customTemplates, notify, fmt, t]);
+
+  const handleImportTemplates = useCallback(
+    async (file: File) => {
+      try {
+        const raw = await file.text();
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) {
+          notify(t.templates.importError, 'error');
+          return;
+        }
+        const valid: CodeTemplate[] = parsed
+          .filter(
+            (item) =>
+              item &&
+              typeof item.name === 'string' &&
+              item.name.trim().length > 0 &&
+              typeof item.body === 'string' &&
+              Array.isArray(item.fields)
+          )
+          .map((item) => ({
+            id: `tpl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            name: item.name.trim(),
+            description: typeof item.description === 'string' ? item.description : '',
+            language: typeof item.language === 'string' ? (item.language as LanguageId) : 'plaintext',
+            suggestedFilename:
+              typeof item.suggestedFilename === 'string' && item.suggestedFilename.trim()
+                ? item.suggestedFilename
+                : 'template.txt',
+            body: item.body,
+            fields: item.fields,
+            builtin: false,
+            updatedAt: Date.now(),
+          }));
+
+        if (valid.length === 0) {
+          notify(t.templates.importError, 'error');
+          return;
+        }
+        setCustomTemplates((prev) => [...valid, ...prev]);
+        notify(fmt(t.templates.importedToast, { count: valid.length }), 'success');
+      } catch {
+        notify(t.templates.importError, 'error');
+      }
+    },
+    [notify, fmt, t]
+  );
+
+  const handleCreateTabFromTemplate = useCallback(
+    (filename: string, content: string, language: LanguageId, tplName: string) => {
+      const normalized = normalizeToLf(content);
+      const tab = makeNewTab(
+        untitledCounterRef.current++,
+        {
+          name: filename,
+          content: normalized,
+          savedContent: '',
+          language,
+          eol: 'LF',
+          encoding: 'UTF-8',
+        },
+        t.app.untitledPrefix
+      );
+      setTabs((prev) => [...prev, tab]);
+      setActiveTabId(tab.id);
+      setFocusedPane('primary');
+      setTemplateModal(null);
+      notify(fmt(t.templates.createdFromTemplate, { name: tplName }), 'success');
+    },
+    [notify, fmt, t]
+  );
+
+  const handleInsertTemplateIntoTab = useCallback(
+    (content: string) => {
+      const normalized = normalizeToLf(content);
+      const isCssTarget =
+        effectiveTab.language === 'css' ||
+        /\.css$/i.test(effectiveTab.name) ||
+        /:root\s*\{/.test(effectiveTab.content);
+
+      if (isCssTarget) {
+        const result = smartMergeCssSnippet(effectiveTab.content, normalized);
+        if (result.merged) {
+          setTabs((prev) =>
+            prev.map((tab) =>
+              tab.id === effectiveTab.id
+                ? { ...tab, content: result.content, lastModified: Date.now() }
+                : tab
+            )
+          );
+          setTemplateModal(null);
+          notify('Variáveis mescladas no :root existente (sem duplicar).', 'success');
+          return;
+        }
+      }
+
+      activeEditorRef.current?.insertText(normalized);
+      setTemplateModal(null);
+      notify(t.templates.insertedFromTemplate, 'success');
+    },
+    [effectiveTab.id, effectiveTab.language, effectiveTab.name, effectiveTab.content, activeEditorRef, notify, t]
   );
 
   // Sync dark/light class on <html>
@@ -1761,6 +1931,8 @@ export default function App() {
             onPlayMacro: playMacro,
             onOpenFtp: () =>
               setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'ftp' })),
+            onOpenTemplates: () =>
+              setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'templates' })),
             onDownloadDeb: () => {
               downloadDebPackage().then((res) => {
                 if (res.ok) {
@@ -1908,6 +2080,16 @@ export default function App() {
             onWorkspaceCreateFolder={handleWorkspaceCreateFolder}
             onWorkspaceRenameEntry={handleWorkspaceRenameEntry}
             onWorkspaceDeleteEntry={handleWorkspaceDeleteEntry}
+            templates={allTemplates}
+            onUseTemplate={(tpl) => setTemplateModal({ mode: 'use', template: tpl })}
+            onCreateTemplate={() => setTemplateModal({ mode: 'create', template: null })}
+            onEditTemplate={(tpl) => setTemplateModal({ mode: 'edit', template: tpl })}
+            onDuplicateTemplate={handleDuplicateTemplate}
+            onDeleteTemplate={handleDeleteTemplate}
+            onExportTemplates={handleExportTemplates}
+            onImportTemplates={(file) => {
+              void handleImportTemplates(file);
+            }}
           />
         )}
 
@@ -2149,6 +2331,18 @@ export default function App() {
             setDialog(null);
           }}
           onClose={() => setDialog(null)}
+        />
+      )}
+
+      {templateModal && (
+        <TemplateModal
+          mode={templateModal.mode}
+          template={templateModal.template}
+          onClose={() => setTemplateModal(null)}
+          onCreateTab={handleCreateTabFromTemplate}
+          onInsertIntoTab={handleInsertTemplateIntoTab}
+          onSaveTemplate={handleSaveTemplate}
+          onNotify={notify}
         />
       )}
 

@@ -29,7 +29,7 @@ export type ColorSchemeId =
   | 'nord'
   | 'solarized-light';
 
-export type SidebarTab = 'files' | 'workspace' | 'functions' | 'bookmarks' | 'search' | 'ftp';
+export type SidebarTab = 'files' | 'workspace' | 'templates' | 'functions' | 'bookmarks' | 'search' | 'ftp';
 
 export type FtpProtocol = 'sftp' | 'ftps' | 'ftp';
 

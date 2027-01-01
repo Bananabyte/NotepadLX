@@ -91,6 +91,7 @@ export interface EditorPaneHandle {
   toggleComment: () => void;
   gotoLine: (line: number) => void;
   getSelectedText: () => string;
+  insertText: (text: string) => void;
   applyTransform: (fn: (text: string) => string) => void;
   findMatch: (
     query: string,
@@ -636,6 +637,17 @@ export const CodeEditorPane = forwardRef<EditorPaneHandle, CodeEditorPaneProps>(
         if (!view) return '';
         const { from, to } = view.state.selection.main;
         return from < to ? view.state.sliceDoc(from, to) : '';
+      },
+      insertText: (text: string) => {
+        const view = viewRef.current;
+        if (!view) return;
+        const { from, to } = view.state.selection.main;
+        view.dispatch({
+          changes: { from, to, insert: text },
+          selection: { anchor: from + text.length },
+          effects: EditorView.scrollIntoView(from + text.length, { y: 'center' }),
+        });
+        view.focus();
       },
       applyTransform: (fn: (text: string) => string) => {
         const view = viewRef.current;

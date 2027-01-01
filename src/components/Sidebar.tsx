@@ -6,6 +6,7 @@ import {
   Files,
   FolderOpen,
   FolderTree,
+  LayoutTemplate,
   Search,
   Server,
   Trash2,
@@ -21,9 +22,11 @@ import {
   SidebarTab,
   WorkspaceNode,
 } from '../types/editor';
+import { CodeTemplate } from '../types/templates';
 import { getLanguageMeta } from '../utils/languages';
 import { FtpPanel } from './FtpPanel';
 import { ActiveWorkspaceKind, WorkspacePanel } from './WorkspacePanel';
+import { TemplatesPanel } from './TemplatesPanel';
 import { useI18n } from '../i18n/I18nContext';
 
 interface SidebarProps {
@@ -69,6 +72,14 @@ interface SidebarProps {
   onWorkspaceCreateFolder: (parentDir: string, name: string) => Promise<void>;
   onWorkspaceRenameEntry: (node: WorkspaceNode, newName: string) => Promise<void>;
   onWorkspaceDeleteEntry: (node: WorkspaceNode) => Promise<void>;
+  templates: CodeTemplate[];
+  onUseTemplate: (tpl: CodeTemplate) => void;
+  onCreateTemplate: () => void;
+  onEditTemplate: (tpl: CodeTemplate) => void;
+  onDuplicateTemplate: (tpl: CodeTemplate) => void;
+  onDeleteTemplate: (tpl: CodeTemplate) => void;
+  onExportTemplates: () => void;
+  onImportTemplates: (file: File) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -114,6 +125,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onWorkspaceCreateFolder,
   onWorkspaceRenameEntry,
   onWorkspaceDeleteEntry,
+  templates,
+  onUseTemplate,
+  onCreateTemplate,
+  onEditTemplate,
+  onDuplicateTemplate,
+  onDeleteTemplate,
+  onExportTemplates,
+  onImportTemplates,
 }) => {
   const { t, fmt } = useI18n();
   const [filterText, setFilterText] = useState('');
@@ -148,6 +167,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const railButtons: Array<{ id: SidebarTab; title: string; icon: React.ReactNode; count?: number; connected?: boolean }> = [
     { id: 'files', title: t.sidebar.filesRail, icon: <Files className="h-4 w-4" /> },
     { id: 'workspace', title: t.sidebar.workspaceRail, icon: <FolderTree className="h-4 w-4" />, connected: Boolean(workspaceName) },
+    { id: 'templates', title: t.sidebar.templatesRail, icon: <LayoutTemplate className="h-4 w-4" /> },
     { id: 'ftp', title: t.sidebar.ftpRail, icon: <Server className="h-4 w-4" />, connected: Boolean(connectedFtpProfile) },
     { id: 'functions', title: t.sidebar.functionsRail, icon: <Braces className="h-4 w-4" />, count: functions.length || undefined },
     { id: 'bookmarks', title: t.sidebar.bookmarksRail, icon: <Bookmark className="h-4 w-4" />, count: bookmarkEntries.length || undefined },
@@ -159,13 +179,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ? t.sidebar.filesTitle
       : activePanel === 'workspace'
         ? t.sidebar.workspaceTitle
-        : activePanel === 'ftp'
-          ? t.sidebar.ftpTitle
-          : activePanel === 'functions'
-            ? t.sidebar.functionsTitle
-            : activePanel === 'bookmarks'
-              ? t.sidebar.bookmarksTitle
-              : t.sidebar.searchTitle;
+        : activePanel === 'templates'
+          ? t.sidebar.templatesTitle
+          : activePanel === 'ftp'
+            ? t.sidebar.ftpTitle
+            : activePanel === 'functions'
+              ? t.sidebar.functionsTitle
+              : activePanel === 'bookmarks'
+                ? t.sidebar.bookmarksTitle
+                : t.sidebar.searchTitle;
 
   return (
     <aside
@@ -478,6 +500,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onCreateFolder={onWorkspaceCreateFolder}
               onRenameEntry={onWorkspaceRenameEntry}
               onDeleteEntry={onWorkspaceDeleteEntry}
+            />
+          )}
+
+          {activePanel === 'templates' && (
+            <TemplatesPanel
+              templates={templates}
+              onUseTemplate={onUseTemplate}
+              onCreateTemplate={onCreateTemplate}
+              onEditTemplate={onEditTemplate}
+              onDuplicateTemplate={onDuplicateTemplate}
+              onDeleteTemplate={onDeleteTemplate}
+              onExportTemplates={onExportTemplates}
+              onImportTemplates={onImportTemplates}
             />
           )}
 

@@ -76,6 +76,7 @@ export interface MenuBarActions {
   onToggleMacroRecord: () => void;
   onPlayMacro: () => void;
   onOpenFtp: () => void;
+  onOpenTemplates: () => void;
   onDownloadDeb: () => void;
   onOpenShortcuts: () => void;
   onOpenAbout: () => void;
@@ -160,6 +161,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       label: t.menu.file,
       items: [
         { label: t.menu.newTab, shortcut: 'Ctrl+N', onClick: actions.onNewTab },
+        { label: t.menu.newFromTemplate, onClick: actions.onOpenTemplates },
         { label: t.menu.openFile, shortcut: 'Ctrl+O', onClick: actions.onOpenFiles },
         { separator: true },
         { label: t.menu.createWorkspace, onClick: actions.onCreateWorkspace },
@@ -300,6 +302,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         { separator: true },
         { label: t.menu.diffTabs, onClick: actions.onOpenDiff },
         { label: t.menu.ftpPanel, onClick: actions.onOpenFtp },
+        { label: t.menu.templatesPanel, onClick: actions.onOpenTemplates },
         { label: t.menu.stats, onClick: actions.onOpenStats },
         { label: t.menu.hashUuid, onClick: actions.onOpenHashUuid },
         { label: t.menu.exportHtml, onClick: actions.onExportHtml },
