@@ -188,8 +188,7 @@ export type DialogMode =
   | 'about'
   | 'renameTab'
   | 'diff'
-  | 'confirmClose'
-  | 'createWorkspace';
+  | 'confirmClose';
 
 export interface ToastMessage {
   id: number;

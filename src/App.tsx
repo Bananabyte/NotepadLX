@@ -55,7 +55,6 @@ import {
 } from './utils/storage';
 import { downloadDebPackage } from './utils/debDownload';
 import {
-  createSubdirectoryOnDisk,
   ensureDirectoryPermission,
   LocalDirectoryHandle,
   LocalFileHandle,
@@ -71,7 +70,6 @@ import {
   joinRelPath,
   loadLocalWorkspaces,
   parentRelPath,
-  sanitizeEntryName,
   saveLocalWorkspaces,
   scanDiskDirectory,
 } from './utils/workspace';
@@ -93,7 +91,6 @@ import { StatusBar } from './components/StatusBar';
 import {
   AboutModal,
   ConfirmCloseModal,
-  CreateWorkspaceModal,
   HashUuidModal,
   RenameTabModal,
   ShortcutsModal,
@@ -463,75 +460,6 @@ export default function App() {
       }
     },
     [notify, fmt, t]
-  );
-
-  const createAndOpenLocalWorkspace = useCallback(
-    (name: string) => {
-      const now = Date.now();
-      const ws: LocalWorkspace = {
-        id: `local-${now}-${Math.random().toString(36).slice(2, 7)}`,
-        name,
-        folders: [],
-        files: {},
-        createdAt: now,
-        updatedAt: now,
-      };
-      diskRootHandleRef.current = null;
-      diskDirHandlesRef.current.clear();
-      diskFileHandlesRef.current.clear();
-      readonlyFilesRef.current.clear();
-      setLocalWorkspaces((prev) => [ws, ...prev]);
-      setActiveWorkspace({ id: ws.id, name: ws.name, kind: 'local' });
-      setWorkspaceTree([]);
-      setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'workspace' }));
-      notify(fmt(t.workspace.createdLocal, { name: ws.name }), 'success');
-    },
-    [notify, fmt, t]
-  );
-
-  const handleCreateWorkspaceSubmit = useCallback(
-    async (rawName: string, mode: 'auto' | 'local') => {
-      const name = sanitizeEntryName(rawName);
-      if (!name) return;
-      setDialog(null);
-
-      if (mode === 'local') {
-        createAndOpenLocalWorkspace(name);
-        return;
-      }
-
-      const parentRes = await openDirectoryWithPicker('readwrite');
-      if (parentRes.status === 'cancelled') return;
-      if (parentRes.status === 'unsupported') {
-        createAndOpenLocalWorkspace(name);
-        return;
-      }
-      if (parentRes.status === 'error') {
-        notify(parentRes.message || t.workspace.operationFailed, 'error');
-        return;
-      }
-
-      const created = await createSubdirectoryOnDisk(parentRes.handle, name);
-      if (created.status === 'unsupported') {
-        createAndOpenLocalWorkspace(name);
-        return;
-      }
-      if (created.status === 'error' || created.status === 'cancelled') {
-        notify(
-          created.status === 'error' ? created.message || t.workspace.operationFailed : t.workspace.operationFailed,
-          'error'
-        );
-        return;
-      }
-
-      readonlyFilesRef.current.clear();
-      const id = `disk-${Date.now()}`;
-      setActiveWorkspace({ id, name: created.name, kind: 'disk' });
-      setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'workspace' }));
-      await refreshDiskWorkspace(created.handle);
-      notify(fmt(t.workspace.createdDisk, { name: created.name }), 'success');
-    },
-    [createAndOpenLocalWorkspace, refreshDiskWorkspace, notify, fmt, t]
   );
 
   const handleOpenLocalWorkspace = useCallback(
@@ -1705,7 +1633,9 @@ export default function App() {
           actions={{
             onNewTab: handleNewTab,
             onOpenFiles: handleOpenFiles,
-            onCreateWorkspace: () => setDialog('createWorkspace'),
+            onCreateWorkspace: () => {
+              void handleOpenWorkspace();
+            },
             onOpenWorkspace: () => {
               void handleOpenWorkspace();
             },
@@ -1959,7 +1889,9 @@ export default function App() {
             workspaceTree={workspaceTree}
             savedLocalWorkspaces={localWorkspaces}
             workspaceBusy={workspaceBusy}
-            onCreateWorkspace={() => setDialog('createWorkspace')}
+            onCreateWorkspace={() => {
+              void handleOpenWorkspace();
+            }}
             onOpenWorkspace={() => {
               void handleOpenWorkspace();
             }}
@@ -2215,14 +2147,6 @@ export default function App() {
           onDiscard={() => {
             forceCloseTab(renameTarget.id);
             setDialog(null);
-          }}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog === 'createWorkspace' && (
-        <CreateWorkspaceModal
-          onCreate={(name, mode) => {
-            void handleCreateWorkspaceSubmit(name, mode);
           }}
           onClose={() => setDialog(null)}
         />
